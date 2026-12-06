@@ -4,12 +4,15 @@
 
 CI360 loads the H&M Personalized Fashion dataset into MySQL, works out who each customer is (value, recency, segment), predicts who is about to stop buying, and puts a price on that risk. A FastAPI backend serves it all as a JSON API and an interactive dashboard, including a worklist that tells a retention team **who to contact first**.
 
+**How it's built:** a verified, resumable loader brings the raw data into MySQL; a **dbt** project on **DuckDB** cleans it and builds customer metrics and segments, with 27 data tests that must pass before anything is published; a leakage-free **random forest** scores churn risk; and an **Apache Airflow** DAG runs the whole refresh in order, with retries.
+
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
 ![dbt](https://img.shields.io/badge/dbt-FF694B?logo=dbt&logoColor=white)
 ![Airflow](https://img.shields.io/badge/Airflow-3-017CEE?logo=apacheairflow&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-3F4F75?logo=plotly&logoColor=white)
 
@@ -334,6 +337,8 @@ python build_crm_customers.py       # build crm_customers: segments, risk, reven
 
 Optional: `python evaluate_churn.py` prints the out-of-time evaluation shown in [Churn prediction](#churn-prediction).
 
+After the one-time load and `setup_relationships.sql`, the rest of step 3 can run as a single Airflow DAG instead; see [Orchestration with Airflow](#orchestration-with-airflow).
+
 **4. Start the API**
 
 ```bash
@@ -342,11 +347,20 @@ uvicorn api.main_optimized:app --reload
 
 Then open `http://127.0.0.1:8000/dashboard` or `http://127.0.0.1:8000/docs`.
 
+### Run the API only
+
+If the database is already built (for example, to review the project against the existing CI360 schema), the API needs only the code, Python and database access: no CSVs, dbt or Airflow.
+
+1. Connect to the network that can reach the MySQL server (for the Clarkson server, the university VPN).
+2. `pip install -r requirements.txt`
+3. Copy `api/.env.example` to `api/.env` and fill in your own credentials. A read-only account is enough, because the API only runs `SELECT` queries.
+4. `uvicorn api.main_optimized:app --reload`, then open `http://127.0.0.1:8000/dashboard`.
+
 ---
 
 ## Refreshing the data
 
-When the source CSVs change, repeat step 3 in the same order. `push_metrics.py` refuses to run unless the last `dbt build` passed every test and MySQL holds exactly as many transactions as the dbt build, so the summaries always match what the API serves. `dbt docs generate && dbt docs serve` shows the lineage graph. Summary tables and `crm_customers` are built under temporary names and swapped in atomically, so the API never sees a half-built table.
+When the source CSVs change, repeat step 3 in the same order, or trigger the Airflow DAG, which runs the same steps. `push_metrics.py` refuses to run unless the last `dbt build` passed every test and MySQL holds exactly as many transactions as the dbt build, so the summaries always match what the API serves. `dbt docs generate && dbt docs serve` shows the lineage graph. Summary tables and `crm_customers` are built under temporary names and swapped in atomically, so the API never sees a half-built table.
 
 ---
 
@@ -380,6 +394,8 @@ Open `http://localhost:8080` and select `ci360_refresh`. Unpausing it starts a r
 
 The stack is Airflow 3.4 in `standalone` mode (scheduler, API server, DAG processor and triggerer in one container) with Postgres for its metadata. The project folder is mounted into the container, so the tasks use the same CSVs, dbt project and credentials as a local run; no secrets are baked into the image. dbt and the project scripts each have their own virtual environment inside the image, so they never clash with Airflow's own packages. In Docker on Windows, `dbt build` takes about 2 minutes (versus about 1 locally) because reading the 3.5 GB CSV through the mount is slower.
 
+**Verified run:** a full run of the DAG took 37 minutes, almost all of it spent writing to the shared MySQL server, and reproduced every figure in this README exactly: 1,361,697 customers, 45,451.33 revenue at risk and identical segment counts.
+
 ---
 
 ## Project structure
@@ -412,6 +428,8 @@ CI360/
 - Money values are in H&M's scaled price units, not real currency.
 - Segments and churn scores are a snapshot as of the last date in the data (2020-09-22); there is no live feed.
 - The first and last months (Sep 2018, Sep 2020) are partial.
+- The MySQL server is reachable only over the Clarkson VPN, so the API and the Airflow pipeline run locally.
+- The segment rules leave a one-day gap: a customer whose last purchase was exactly 30 days before the end date matches neither High-Value Loyal (< 30) nor Growth Potential (31–90) and falls to One-Time (4,674 customers). It is kept so the published figures stay consistent; changing `< 30` to `<= 30` in `customer_segments.sql` closes it.
 
 **Next steps**
 - Add an RFM score and cohort-retention view.
