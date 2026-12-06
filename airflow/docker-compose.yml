@@ -1,0 +1,54 @@
+# CI360 orchestration: Airflow 3 with a Postgres metadata database.
+#
+#   cd airflow
+#   docker compose up -d --build      # UI at http://localhost:8080
+#   docker compose down               # stop (add -v to also delete Airflow's history)
+#
+# The project folder is mounted at /opt/ci360, so the tasks use the same
+# CSVs, dbt project and api/.env credentials as a local run.
+# MySQL is reachable only over the Clarkson VPN: connect it before a run.
+
+name: ci360-airflow
+
+services:
+  postgres:
+    image: postgres:16.6
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  airflow:
+    build: .
+    image: ci360-airflow:3.4.0
+    # "standalone" runs the scheduler, API server/UI, DAG processor and
+    # triggerer in one container: enough for a single-machine pipeline.
+    command: standalone
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      # Local demo only (port bound to 127.0.0.1): skip the login screen.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      CI360_PROJECT: /opt/ci360
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./logs:/opt/airflow/logs
+      - ..:/opt/ci360
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  airflow-db:

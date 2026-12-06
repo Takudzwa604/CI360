@@ -233,3 +233,6 @@ submission/
 dbt_ci360/logs/
 dbt_ci360/dbt_packages/
 dbt_ci360/.user.yml
+
+# Airflow logs
+airflow/logs/

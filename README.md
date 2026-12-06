@@ -9,6 +9,7 @@ CI360 loads the H&M Personalized Fashion dataset into MySQL, works out who each 
 ![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
 ![dbt](https://img.shields.io/badge/dbt-FF694B?logo=dbt&logoColor=white)
+![Airflow](https://img.shields.io/badge/Airflow-3-017CEE?logo=apacheairflow&logoColor=white)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-3F4F75?logo=plotly&logoColor=white)
 
@@ -30,6 +31,7 @@ CI360 loads the H&M Personalized Fashion dataset into MySQL, works out who each 
 - [API reference](#api-reference)
 - [Getting started](#getting-started)
 - [Refreshing the data](#refreshing-the-data)
+- [Orchestration with Airflow](#orchestration-with-airflow)
 - [Project structure](#project-structure)
 - [Limitations and next steps](#limitations-and-next-steps)
 
@@ -109,6 +111,8 @@ flowchart LR
     MYSQL --> CRM -->|crm_customers| MYSQL
     MYSQL --> API --> UI
 ```
+
+The refresh steps (dbt build → push → churn scoring → CRM build) run as one Apache Airflow DAG; see [Orchestration with Airflow](#orchestration-with-airflow).
 
 **Why MySQL, DuckDB and dbt?** MySQL holds the data the API serves. Heavy aggregation (per-customer lifetime value, segments, monthly revenue, article summaries) runs in **DuckDB** straight from the CSVs on a laptop in about a minute; the same work as correlated `UPDATE`s on a remote MySQL server is far slower. **dbt** organises that SQL into staging models (the data cleaning) and marts (metrics and segments), and runs 27 tests on every build: unique keys, no orphan transactions across all 31.8M rows, revenue reconciliation and a row count that must match the source. `push_metrics.py` copies the small results to MySQL only if the last build passed every test.
 
@@ -346,6 +350,38 @@ When the source CSVs change, repeat step 3 in the same order. `push_metrics.py` 
 
 ---
 
+## Orchestration with Airflow
+
+The refresh is also an [Apache Airflow](https://airflow.apache.org/) DAG, `ci360_refresh`, which runs in Docker:
+
+```mermaid
+flowchart LR
+    A[check_mysql] --> B[dbt_build] --> C[push_metrics] --> D[score_churn] --> E[build_crm_customers]
+```
+
+| Task | What it does | On failure |
+|---|---|---|
+| `check_mysql` | Confirms MySQL is reachable and the source tables exist | Retries 3× (the usual cause is the VPN) |
+| `dbt_build` | Builds the 7 models from the CSVs and runs the 27 tests | Stops the run: a failed test is a real data problem |
+| `push_metrics` | Copies the tested tables to MySQL | Retries 3× |
+| `score_churn` | Retrains the churn model and scores every customer | Retries 3× |
+| `build_crm_customers` | Builds `crm_customers` | Retries 3× |
+
+A failed task stops everything after it, so the API never serves tables built from untested or partial data, and a re-run can start from the failed task instead of the beginning. The DAG is scheduled weekly (`catchup=False`, one run at a time) and starts paused. Loading the raw data and `setup_relationships.sql` are one-time setup and are not part of it.
+
+**Run it** (needs Docker Desktop, the CSVs in the project root, `api/.env`, and the VPN for MySQL):
+
+```bash
+cd airflow
+docker compose up -d --build        # first build takes a few minutes
+```
+
+Open `http://localhost:8080` and select `ci360_refresh`. Unpausing it starts a run for the current week straight away and then follows the weekly schedule; while it is unpaused, **Trigger** starts an extra run on demand. Each task's log shows the dbt test results and script output. `docker compose down` stops Airflow.
+
+The stack is Airflow 3.4 in `standalone` mode (scheduler, API server, DAG processor and triggerer in one container) with Postgres for its metadata. The project folder is mounted into the container, so the tasks use the same CSVs, dbt project and credentials as a local run; no secrets are baked into the image. dbt and the project scripts each have their own virtual environment inside the image, so they never clash with Airflow's own packages. In Docker on Windows, `dbt build` takes about 2 minutes (versus about 1 locally) because reading the 3.5 GB CSV through the mount is slower.
+
+---
+
 ## Project structure
 
 ```
@@ -356,6 +392,7 @@ CI360/
 ├── Data.ipynb                     Create tables and load the raw CSVs into MySQL
 ├── resume_transactions_load.py    Resume an interrupted transactions load safely
 ├── dbt_ci360/                     dbt project on DuckDB: cleaning, metrics, segments, tests
+├── airflow/                       Airflow DAG (ci360_refresh), Dockerfile, docker-compose.yml
 ├── push_metrics.py                Push the tested dbt tables to MySQL
 ├── setup_relationships.sql        Foreign keys, with orphan checks; safe to re-run
 ├── churn_pipeline.py              Churn definition, features, labels, model
@@ -379,4 +416,4 @@ CI360/
 **Next steps**
 - Add an RFM score and cohort-retention view.
 - Track worklist outcomes (contacted, retained) to measure campaign impact.
-- Schedule the refresh pipeline (dbt build → push → score → CRM) and deploy the API to the cloud.
+- Deploy the API and the Airflow pipeline to the cloud, so the schedule does not depend on a laptop and the VPN.
