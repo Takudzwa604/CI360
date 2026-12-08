@@ -1,0 +1,20 @@
+[sqlfluff]
+dialect = duckdb
+templater = jinja
+max_line_length = 120
+# CI360 lines up CASE branches and aliases in columns for readability.
+# Column order and USING joins are kept as-is: MySQL and the API depend on them.
+exclude_rules = layout.spacing, layout.long_lines, structure.column_order, structure.using
+
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True
+
+[sqlfluff:templater:jinja:context]
+data_dir = ..
+expected_transactions = 31788324
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = lower

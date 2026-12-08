@@ -4,7 +4,7 @@
 
 CI360 loads the H&M Personalized Fashion dataset into MySQL, works out who each customer is (value, recency, segment), predicts who is about to stop buying, and puts a price on that risk. A FastAPI backend serves it all as a JSON API and an interactive dashboard, including a worklist that tells a retention team **who to contact first**.
 
-**How it's built:** a verified, resumable loader brings the raw data into MySQL; a **dbt** project on **DuckDB** cleans it and builds customer metrics and segments, with 27 data tests that must pass before anything is published; a leakage-free **random forest** scores churn risk; and an **Apache Airflow** DAG runs the whole refresh in order, with retries.
+**How it's built:** a verified, resumable loader brings the raw data into MySQL; a **dbt** project on **DuckDB** cleans it and builds customer metrics and segments, with 27 data tests and 4 unit tests that must pass before anything is published (checked in CI on every push); a leakage-free **random forest** scores churn risk; and an **Apache Airflow** DAG runs the whole refresh in order, with retries.
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
@@ -13,6 +13,9 @@ CI360 loads the H&M Personalized Fashion dataset into MySQL, works out who each 
 ![dbt](https://img.shields.io/badge/dbt-FF694B?logo=dbt&logoColor=white)
 ![Airflow](https://img.shields.io/badge/Airflow-3-017CEE?logo=apacheairflow&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+[![dbt CI](https://github.com/Takudzwa604/CI360/actions/workflows/dbt-ci.yml/badge.svg)](https://github.com/Takudzwa604/CI360/actions/workflows/dbt-ci.yml)
+
+**dbt docs** (lineage graph, models, tests): https://takudzwa604.github.io/CI360/
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-3F4F75?logo=plotly&logoColor=white)
 
@@ -51,7 +54,7 @@ Figures from the full dataset: 31,788,324 transactions, 20 Sep 2018 – 22 Sep 2
 | **Total revenue** | 884,653 (dataset price units, see [note](#the-data)) |
 | **Online share of items sold** | 70.4% |
 
-**A small group drives the business.** The **High-Value Loyal** segment is **5.7% of customers but 31.2% of revenue**, and has the lowest churn risk (average 0.07).
+**A small group drives the business.** The **High-Value Loyal** segment is **5.8% of customers but 31.6% of revenue**, and has the lowest churn risk (average 0.07).
 
 **Most of the base is drifting away.** **45.5%** of purchasing customers are **Dormant** (no purchase in 180+ days), and **51.8%** have a churn probability of **0.6 or higher** for the next 90 days.
 
@@ -100,7 +103,7 @@ FastAPI generates interactive documentation at `/docs`, where every endpoint can
 ```mermaid
 flowchart LR
     CSV["H&M CSVs<br/>transactions · customers · articles"]
-    DBT["dbt on DuckDB (local)<br/>dbt_ci360/ · 7 models, 27 tests"]
+    DBT["dbt on DuckDB (local)<br/>dbt_ci360/ · 7 models, 27 tests, 4 unit tests"]
     MYSQL[("MySQL<br/>raw + derived tables")]
     CHURN["Churn model<br/>score_churn.py"]
     CRM["CRM build<br/>build_crm_customers.py"]
@@ -209,13 +212,13 @@ Each purchasing customer gets one segment from their lifetime value and how long
 
 | Segment | Rule | Customers | Share | Revenue | Share of revenue | Avg churn risk |
 |---|---|---:|---:|---:|---:|---:|
-| **High-Value Loyal** | CLV ≥ 1.50 and last purchase < 30 days ago | 78,134 | 5.7% | 275,974 | 31.2% | 0.07 |
+| **High-Value Loyal** | CLV ≥ 1.50 and last purchase ≤ 30 days ago | 79,374 | 5.8% | 279,843 | 31.6% | 0.07 |
 | **Growth Potential** | CLV ≥ 0.75 and last purchase 31–90 days ago | 101,620 | 7.5% | 187,771 | 21.2% | 0.18 |
-| **One-Time** | Everyone not matched by another rule | 345,232 | 25.4% | 154,549 | 17.5% | 0.37 |
+| **One-Time** | Everyone not matched by another rule | 343,992 | 25.3% | 150,679 | 17.0% | 0.37 |
 | **Dormant** | Last purchase > 180 days ago | 619,389 | 45.5% | 151,774 | 17.2% | 0.80 |
-| **At-Risk** | Last purchase 91–180 days ago | 217,322 | 16.0% | 114,564 | 13.0% | 0.56 |
+| **At-Risk** | Last purchase 91–180 days ago | 217,322 | 16.0% | 114,564 | 13.0% | 0.55 |
 
-The rules live in one place: the dbt model `dbt_ci360/models/marts/customer_segments.sql`, where tests check that every buyer gets exactly one valid segment.
+The rules live in one place: the dbt model `dbt_ci360/models/marts/customer_segments.sql`. Data tests check that every buyer gets exactly one valid segment, and a unit test checks every rule at its exact boundary (29/30/31, 90/91, 180/181 days). That unit test caught a real bug: the first version used `< 30` days for High-Value Loyal, so 1,240 high-value customers last seen exactly 30 days before the end date fell through to One-Time.
 
 ---
 
@@ -408,6 +411,7 @@ CI360/
 ├── Data.ipynb                     Create tables and load the raw CSVs into MySQL
 ├── resume_transactions_load.py    Resume an interrupted transactions load safely
 ├── dbt_ci360/                     dbt project on DuckDB: cleaning, metrics, segments, tests
+├── .github/workflows/dbt-ci.yml   CI: sqlfluff lint, dbt build on a sample, docs to GitHub Pages
 ├── airflow/                       Airflow DAG (ci360_refresh), Dockerfile, docker-compose.yml
 ├── push_metrics.py                Push the tested dbt tables to MySQL
 ├── setup_relationships.sql        Foreign keys, with orphan checks; safe to re-run
@@ -429,7 +433,6 @@ CI360/
 - Segments and churn scores are a snapshot as of the last date in the data (2020-09-22); there is no live feed.
 - The first and last months (Sep 2018, Sep 2020) are partial.
 - The MySQL server is reachable only over the Clarkson VPN, so the API and the Airflow pipeline run locally.
-- The segment rules leave a one-day gap: a customer whose last purchase was exactly 30 days before the end date matches neither High-Value Loyal (< 30) nor Growth Potential (31–90) and falls to One-Time (4,674 customers). It is kept so the published figures stay consistent; changing `< 30` to `<= 30` in `customer_segments.sql` closes it.
 
 **Next steps**
 - Add an RFM score and cohort-retention view.

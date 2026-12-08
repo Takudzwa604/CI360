@@ -236,3 +236,6 @@ dbt_ci360/.user.yml
 
 # Airflow logs
 airflow/logs/
+
+# Synthetic sample used by dbt CI (not H&M data)
+!dbt_ci360/ci/sample_data/*.csv

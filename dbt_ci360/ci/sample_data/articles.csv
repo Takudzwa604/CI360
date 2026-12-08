@@ -1,0 +1,61 @@
+article_id,product_code,prod_name,product_type_no,product_type_name,product_group_name,graphical_appearance_no,graphical_appearance_name,colour_group_code,colour_group_name,perceived_colour_value_id,perceived_colour_value_name,perceived_colour_master_id,perceived_colour_master_name,department_no,department_name,index_code,index_name,index_group_no,index_group_name,section_no,section_name,garment_group_no,garment_group_name,detail_desc
+0100000001,0100000,Sample item 0,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,
+0100037002,0100037,Sample item 1,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 1.
+0100074003,0100074,Sample item 2,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 2.
+0100111001,0100111,Sample item 3,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 3.
+0100148002,0100148,Sample item 4,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 4.
+0100185003,0100185,Sample item 5,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample vest top number 5.
+0100222001,0100222,Sample item 6,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 6.
+0100259002,0100259,Sample item 7,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 7.
+0100296003,0100296,Sample item 8,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 8.
+0100333001,0100333,Sample item 9,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 9.
+0100370002,0100370,Sample item 10,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample vest top number 10.
+0100407003,0100407,Sample item 11,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 11.
+0100444001,0100444,Sample item 12,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 12.
+0100481002,0100481,Sample item 13,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 13.
+0100518003,0100518,Sample item 14,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 14.
+0100555001,0100555,Sample item 15,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,
+0100592002,0100592,Sample item 16,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 16.
+0100629003,0100629,Sample item 17,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 17.
+0100666001,0100666,Sample item 18,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 18.
+0100703002,0100703,Sample item 19,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 19.
+0100740003,0100740,Sample item 20,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample vest top number 20.
+0100777001,0100777,Sample item 21,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 21.
+0100814002,0100814,Sample item 22,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 22.
+0100851003,0100851,Sample item 23,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 23.
+0100888001,0100888,Sample item 24,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 24.
+0100925002,0100925,Sample item 25,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample vest top number 25.
+0100962003,0100962,Sample item 26,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 26.
+0100999001,0100999,Sample item 27,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 27.
+0101036002,0101036,Sample item 28,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 28.
+0101073003,0101073,Sample item 29,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 29.
+0101110001,0101110,Sample item 30,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,
+0101147002,0101147,Sample item 31,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 31.
+0101184003,0101184,Sample item 32,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 32.
+0101221001,0101221,Sample item 33,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 33.
+0101258002,0101258,Sample item 34,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 34.
+0101295003,0101295,Sample item 35,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample vest top number 35.
+0101332001,0101332,Sample item 36,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 36.
+0101369002,0101369,Sample item 37,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 37.
+0101406003,0101406,Sample item 38,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 38.
+0101443001,0101443,Sample item 39,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 39.
+0101480002,0101480,Sample item 40,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample vest top number 40.
+0101517003,0101517,Sample item 41,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 41.
+0101554001,0101554,Sample item 42,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 42.
+0101591002,0101591,Sample item 43,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 43.
+0101628003,0101628,Sample item 44,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 44.
+0101665001,0101665,Sample item 45,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,
+0101702002,0101702,Sample item 46,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 46.
+0101739003,0101739,Sample item 47,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 47.
+0101776001,0101776,Sample item 48,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 48.
+0101813002,0101813,Sample item 49,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 49.
+0101850003,0101850,Sample item 50,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample vest top number 50.
+0101887001,0101887,Sample item 51,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 51.
+0101924002,0101924,Sample item 52,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 52.
+0101961003,0101961,Sample item 53,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 53.
+0101998001,0101998,Sample item 54,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 54.
+0102035002,0102035,Sample item 55,250,Vest top,Garment Upper body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample vest top number 55.
+0102072003,0102072,Sample item 56,251,Trousers,Garment Lower body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample trousers number 56.
+0102109001,0102109,Sample item 57,252,Dress,Garment Full body,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample dress number 57.
+0102146002,0102146,Sample item 58,253,Socks,Socks & Tights,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample socks number 58.
+0102183003,0102183,Sample item 59,254,Bag,Accessories,1010016,Solid,09,Black,4,Dark,5,Black,1676,Basics,A,Ladieswear,1,Ladieswear,16,Everyday,1002,Jersey,Sample bag number 59.

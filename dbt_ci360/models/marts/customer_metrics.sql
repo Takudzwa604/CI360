@@ -26,6 +26,6 @@ select
     date_diff('day', a.last_purchase_date, d.end_date)         as days_since_last_purchase,
     date_diff('day', a.first_purchase_date, d.end_date)        as tenure_days,
     strftime(a.first_purchase_date, '%Y-%m')                   as cohort_month
-from {{ ref('stg_customers') }} c
-left join agg a using (customer_id)
-cross join dataset_end d
+from {{ ref('stg_customers') }} as c
+left join agg as a using (customer_id)
+cross join dataset_end as d

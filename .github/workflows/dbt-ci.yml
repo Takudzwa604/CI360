@@ -1,0 +1,77 @@
+name: dbt CI
+
+# Lints the dbt SQL, then builds every model and runs all data and unit tests on a
+# small synthetic sample (the 3.5 GB H&M CSVs are not in the repo). On main, the
+# dbt docs site (lineage graph, model and column docs, tests) is published to
+# GitHub Pages.
+
+on:
+  push:
+    branches: [main]
+    paths: ["dbt_ci360/**", ".github/workflows/dbt-ci.yml"]
+  pull_request:
+    paths: ["dbt_ci360/**", ".github/workflows/dbt-ci.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dbt-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dbt_ci360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: dbt_ci360/requirements-ci.txt
+
+      - name: Install dbt and sqlfluff
+        run: pip install -r requirements-ci.txt
+
+      - name: Lint SQL (sqlfluff)
+        run: sqlfluff lint models tests
+
+      - name: Check the sample data is up to date
+        run: |
+          python ci/make_sample_data.py
+          git diff --exit-code -- ci/sample_data
+
+      - name: dbt build (models, data tests, unit tests)
+        run: |
+          N=$(( $(wc -l < ci/sample_data/transactions.csv) - 1 ))
+          dbt build --target ci --vars "{data_dir: ci/sample_data, expected_transactions: $N}"
+
+      - name: dbt docs (static site)
+        run: |
+          N=$(( $(wc -l < ci/sample_data/transactions.csv) - 1 ))
+          dbt docs generate --static --target ci --vars "{data_dir: ci/sample_data, expected_transactions: $N}"
+          mkdir -p ../site && cp target/static_index.html ../site/index.html
+
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: site
+
+  deploy-docs:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

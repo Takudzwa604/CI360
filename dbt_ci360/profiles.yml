@@ -5,3 +5,7 @@ ci360:
       type: duckdb
       path: ci360_dbt.duckdb        # read by ../push_metrics.py
       threads: 4
+    ci:
+      type: duckdb
+      path: ci360_ci.duckdb         # CI and docs: built from the synthetic sample (ci/sample_data)
+      threads: 4

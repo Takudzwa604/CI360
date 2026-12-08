@@ -1,0 +1,5 @@
+# dbt toolchain (same versions as dbt_ci360/.venv and the Airflow image)
+dbt-core==1.12.7
+dbt-duckdb==1.11.1
+duckdb==2.0.1
+sqlfluff==4.5.0

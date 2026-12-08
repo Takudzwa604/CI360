@@ -1,0 +1,26 @@
+version: 2
+
+unit_tests:
+  - name: customer_cleaning_rules
+    description: >
+      Blank, "NULL" and non-numeric ages become NULL (never imputed); decimal ages such
+      as "1.0" become integers; blank and "NULL" postal codes become NULL.
+    model: stg_customers
+    given:
+      # The source is a CSV read in place, so dbt cannot look up its columns;
+      # the fixture is given as SQL (all columns are text, as in the CSV read).
+      - input: source('hm', 'customers')
+        format: sql
+        rows: |
+          select 'c1' as customer_id, '49' as age, 'p1' as postal_code
+          union all select 'c2', '', 'p2'
+          union all select 'c3', 'NULL', 'NULL'
+          union all select 'c4', ' 23.0 ', ' p4 '
+          union all select 'c5', 'abc', ''
+    expect:
+      rows:
+        - {customer_id: c1, age: 49,   postal_code: p1,   is_placeholder_postal_code: false}
+        - {customer_id: c2, age: null, postal_code: p2,   is_placeholder_postal_code: false}
+        - {customer_id: c3, age: null, postal_code: null, is_placeholder_postal_code: false}
+        - {customer_id: c4, age: 23,   postal_code: p4,   is_placeholder_postal_code: false}
+        - {customer_id: c5, age: null, postal_code: null, is_placeholder_postal_code: false}

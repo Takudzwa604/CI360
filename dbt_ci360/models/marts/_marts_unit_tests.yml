@@ -1,0 +1,73 @@
+version: 2
+
+# Unit tests run on small hand-written inputs before the model is built, so the
+# business rules are checked at their exact boundaries rather than on whatever
+# the real data happens to contain.
+
+unit_tests:
+  - name: segment_rules_at_every_boundary
+    description: >
+      Each segment rule at its edges. A customer last seen exactly 30 days before the
+      end date is High-Value Loyal if their value qualifies (rule: <= 30 days).
+    model: customer_segments
+    given:
+      - input: ref('customer_metrics')
+        rows:
+          - {customer_id: hvl_29,   customer_lifetime_value: 2.00, total_transactions: 9, days_since_last_purchase: 29,  tenure_days: 400}
+          - {customer_id: hvl_30,   customer_lifetime_value: 2.00, total_transactions: 9, days_since_last_purchase: 30,  tenure_days: 400}
+          - {customer_id: grow_31,  customer_lifetime_value: 2.00, total_transactions: 9, days_since_last_purchase: 31,  tenure_days: 400}
+          - {customer_id: grow_90,  customer_lifetime_value: 1.00, total_transactions: 5, days_since_last_purchase: 90,  tenure_days: 400}
+          - {customer_id: risk_91,  customer_lifetime_value: 1.00, total_transactions: 5, days_since_last_purchase: 91,  tenure_days: 400}
+          - {customer_id: risk_180, customer_lifetime_value: 0.50, total_transactions: 2, days_since_last_purchase: 180, tenure_days: 400}
+          - {customer_id: dorm_181, customer_lifetime_value: 0.50, total_transactions: 2, days_since_last_purchase: 181, tenure_days: 400}
+          - {customer_id: one_mid,  customer_lifetime_value: 1.00, total_transactions: 3, days_since_last_purchase: 10,  tenure_days: 400}
+          - {customer_id: one_low,  customer_lifetime_value: 0.50, total_transactions: 1, days_since_last_purchase: 60,  tenure_days: 60}
+          - {customer_id: no_spend, customer_lifetime_value: 0.00, total_transactions: 0, days_since_last_purchase: null, tenure_days: null}
+    expect:
+      rows:
+        - {customer_id: hvl_29,   segment: High-Value Loyal}
+        - {customer_id: hvl_30,   segment: High-Value Loyal}
+        - {customer_id: grow_31,  segment: Growth Potential}
+        - {customer_id: grow_90,  segment: Growth Potential}
+        - {customer_id: risk_91,  segment: At-Risk}
+        - {customer_id: risk_180, segment: At-Risk}
+        - {customer_id: dorm_181, segment: Dormant}
+        - {customer_id: one_mid,  segment: One-Time}
+        - {customer_id: one_low,  segment: One-Time}
+
+  - name: expected_spend_uses_at_least_90_days_of_tenure
+    description: >
+      Expected 90-day spend = value x 90 / max(tenure, 90), so a brand-new customer's
+      spend is not extrapolated from a few days.
+    model: customer_segments
+    given:
+      - input: ref('customer_metrics')
+        rows:
+          - {customer_id: new_cust, customer_lifetime_value: 1.80, total_transactions: 2, days_since_last_purchase: 5,  tenure_days: 30}
+          - {customer_id: old_cust, customer_lifetime_value: 1.80, total_transactions: 8, days_since_last_purchase: 40, tenure_days: 180}
+    expect:
+      rows:
+        - {customer_id: new_cust, expected_90d_spend: 1.8}
+        - {customer_id: old_cust, expected_90d_spend: 0.9}
+
+  - name: recency_is_measured_from_the_dataset_end
+    description: >
+      Days since last purchase and tenure count back from the last transaction date in
+      the data, not from today; customers who never bought get value 0 and NULL dates.
+    model: customer_metrics
+    given:
+      - input: ref('stg_transactions')
+        rows:
+          - {t_dat: 2020-09-01, customer_id: a, article_id: 1, price: 0.10, sales_channel_id: 2}
+          - {t_dat: 2020-09-22, customer_id: a, article_id: 2, price: 0.20, sales_channel_id: 1}
+          - {t_dat: 2020-08-23, customer_id: b, article_id: 1, price: 0.05, sales_channel_id: 2}
+      - input: ref('stg_customers')
+        rows:
+          - {customer_id: a, age: 30}
+          - {customer_id: b, age: null}
+          - {customer_id: c, age: 41}
+    expect:
+      rows:
+        - {customer_id: a, customer_lifetime_value: 0.30, total_transactions: 2, days_since_last_purchase: 0,    tenure_days: 21,   cohort_month: 2020-09}
+        - {customer_id: b, customer_lifetime_value: 0.05, total_transactions: 1, days_since_last_purchase: 30,   tenure_days: 30,   cohort_month: 2020-08}
+        - {customer_id: c, customer_lifetime_value: 0.00, total_transactions: 0, days_since_last_purchase: null, tenure_days: null, cohort_month: null}
