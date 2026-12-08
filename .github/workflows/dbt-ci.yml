@@ -27,9 +27,9 @@ jobs:
       run:
         working-directory: dbt_ci360
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
           cache: pip
@@ -57,7 +57,7 @@ jobs:
           dbt docs generate --static --target ci --vars "{data_dir: ci/sample_data, expected_transactions: $N}"
           mkdir -p ../site && cp target/static_index.html ../site/index.html
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:
           path: site
@@ -74,4 +74,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
