@@ -54,6 +54,9 @@ jobs:
           N=$(( $(wc -l < ci/sample_data/transactions.csv) - 1 ))
           dbt build --target ci --vars "{data_dir: ci/sample_data, expected_transactions: $N}"
 
+      - name: Incremental models match a full rebuild
+        run: python ci/check_incremental.py --reference ci360_ci.duckdb --vars "{data_dir: ci/sample_data}"
+
       - name: dbt docs (static site)
         run: |
           N=$(( $(wc -l < ci/sample_data/transactions.csv) - 1 ))

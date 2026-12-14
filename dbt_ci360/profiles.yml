@@ -9,3 +9,7 @@ ci360:
       type: duckdb
       path: ci360_ci.duckdb         # CI and docs: built from the synthetic sample (ci/sample_data)
       threads: 4
+    replay:
+      type: duckdb
+      path: ci360_replay.duckdb     # ci/check_incremental.py: incremental vs full rebuild
+      threads: 4

@@ -3,16 +3,59 @@ version: 2
 models:
   - name: int_customer_month_state
     description: >
-      Each purchasing customer's lifetime value to date, last purchase and days since
-      it, at every month-end from their first purchase (the last snapshot is the
-      dataset end). A view: it is only read by dim_customer_segment_history.
-      No data tests of its own: as a view, each test would recompute the whole
-      31.8M-row aggregation (about 2 minutes each). Its inputs (stg_transactions keys
-      and dates) are tested not-null, and its only consumer,
-      dim_customer_segment_history, is tested for keys, gaps and overlaps.
+      Each purchasing customer's spend to date, last purchase and days since it, at
+      every month-end from their first purchase (the last snapshot is the dataset end).
+      An incremental table: a refresh replaces the last stored month and adds the new
+      ones, carrying each customer's state forward instead of re-reading all 31.8M
+      transactions. Only read by dim_customer_segment_history.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments: {combination_of_columns: [customer_id, as_of_date]}
     columns:
       - name: customer_id
+        data_tests: [not_null]
       - name: as_of_date
         description: Month-end, or the dataset end for the final month.
+        data_tests: [not_null]
+      - name: spend_to_date
+        description: Exact (unrounded) spend to date, carried forward between refreshes.
+      - name: lifetime_value_to_date
+        description: spend_to_date rounded to 2 decimals, as in customer_metrics.
       - name: days_since_last_purchase
         description: Never negative; a purchase can only be counted on or before as_of_date.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0}
+
+unit_tests:
+  - name: month_state_carries_forward_incrementally
+    description: >
+      On an incremental run, existing customers continue from their stored state (spend
+      adds up, last purchase is kept when they did not buy again), new customers start
+      fresh, and transactions already loaded are not counted twice.
+    model: int_customer_month_state
+    overrides:
+      macros:
+        is_incremental: true
+    given:
+      # SQL fixture: on a fresh database the table does not exist yet, so dbt cannot
+      # look up its columns for a rows fixture.
+      - input: this
+        format: sql
+        rows: |
+          select 'a' as customer_id, date '2020-07-31' as as_of_date,
+                 1.00000::decimal(38, 5) as spend_to_date, 1.00::decimal(38, 2) as lifetime_value_to_date,
+                 date '2020-07-10' as last_purchase_date, 21::bigint as days_since_last_purchase
+          union all
+          select 'c', date '2020-07-31', 0.30000::decimal(38, 5), 0.30::decimal(38, 2),
+                 date '2020-03-01', 152::bigint
+      - input: ref('stg_transactions')
+        rows:
+          - {t_dat: 2020-07-10, customer_id: a, price: 1.00000}   # already loaded: ignored
+          - {t_dat: 2020-08-05, customer_id: a, price: 0.50000}
+          - {t_dat: 2020-08-20, customer_id: b, price: 0.20000}
+    expect:
+      rows:
+        - {customer_id: a, as_of_date: 2020-08-20, spend_to_date: 1.50000, lifetime_value_to_date: 1.50, last_purchase_date: 2020-08-05, days_since_last_purchase: 15}
+        - {customer_id: b, as_of_date: 2020-08-20, spend_to_date: 0.20000, lifetime_value_to_date: 0.20, last_purchase_date: 2020-08-20, days_since_last_purchase: 0}
+        - {customer_id: c, as_of_date: 2020-08-20, spend_to_date: 0.30000, lifetime_value_to_date: 0.30, last_purchase_date: 2020-03-01, days_since_last_purchase: 172}

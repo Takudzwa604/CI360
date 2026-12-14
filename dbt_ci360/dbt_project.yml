@@ -7,7 +7,7 @@ model-paths: ["models"]
 macro-paths: ["macros"]
 test-paths: ["tests"]
 target-path: "target"
-clean-targets: ["target", "dbt_packages"]
+clean-targets: ["target", "target_replay", "dbt_packages"]
 
 vars:
   data_dir: ".."                    # folder holding the H&M CSVs (the project root)
@@ -20,7 +20,7 @@ models:
       +schema: staging
       +access: protected
     intermediate:
-      +materialized: view           # building blocks; read only by other models
+      +materialized: view           # default; int_customer_month_state is incremental
       +schema: intermediate
       +group: analytics
       +access: private              # only analytics models may ref it

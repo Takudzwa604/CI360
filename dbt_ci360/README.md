@@ -34,8 +34,8 @@ The interactive version is published at **https://takudzwa604.github.io/CI360/**
 | | `monthly_revenue` | Revenue per month |
 | | `customer_metrics` | Lifetime value, counts, first/last purchase, recency, tenure, cohort |
 | | `customer_segments` | Value + recency segment and expected 90-day spend per purchasing customer |
-| Intermediate | `int_customer_month_state` | Each customer's lifetime value and recency at every month-end (a view) |
-| Marts: core (`marts/core`) | `fct_sales` | Sales fact: one row per unit sold (31.8M), keyed to the three dimensions |
+| Intermediate | `int_customer_month_state` | Each customer's spend to date and recency at every month-end (incremental) |
+| Marts: core (`marts/core`) | `fct_sales` | Sales fact: one row per unit sold (31.8M), keyed to the three dimensions (incremental) |
 | | `dim_customers` | One row per customer: age band, cohort, lifetime value, current segment |
 | | `dim_articles` | One row per product, with readable attribute names |
 | | `dim_date` | One row per calendar day: year, quarter, month, ISO week, weekend flag |
@@ -121,6 +121,9 @@ On the full data that is **16,666** customers. The table has 6.47M periods for t
   - `customer_cleaning_rules`: blank / "NULL" / non-numeric ages and postal codes become NULL
   - `segment_history_collapses_unchanged_months`: unchanged months merge into one period,
     a change opens a new one, and only the last period is current
+  - `month_state_carries_forward_incrementally`: on an incremental run, existing customers
+    continue from their stored totals, new customers start fresh, and transactions already
+    loaded are not counted twice
 
 The boundary unit test caught a real bug: the rules used `< 30` days for High-Value Loyal
 and `31–90` for Growth Potential, so a high-value customer last seen exactly 30 days before
@@ -151,6 +154,46 @@ the end date fell through to One-Time (1,240 customers). The rule is now `<= 30`
   load before a refresh republished stale numbers. It warns rather than errors, so it
   never blocks a build.
 
+## Incremental models
+
+The two largest models, `fct_sales` (31.8M rows) and `int_customer_month_state`
+(23.9M customer-months), are incremental: a refresh only processes new months.
+
+- **Whole months are replaced.** A pre-hook deletes the most recent month in the table
+  (it may be partial: the data ends 2020-09-22), then the model appends everything after
+  the latest date still there (`macros/incremental_months.sql`). The sales fact has no
+  natural key (identical rows are separate units), so replacing whole days is safer than
+  merging rows. For late-arriving data, `--vars "{reprocess_months: 3}"` reloads the last
+  three months; `dbt build --full-refresh` rebuilds everything, e.g. after a rule change.
+- **State is carried forward.** The month-state model starts each existing customer from
+  their stored totals instead of re-reading their history. Spend is carried as an exact
+  decimal and only rounded at the end, so the result is identical to a full rebuild.
+- **The segment history stays a full rebuild,** but now reads the month-state table
+  instead of 31.8M transactions (about 50 s, down from about 3 minutes). Making an SCD2
+  table incremental means updating the previous current row, which is more complexity
+  than 50 s justifies.
+- **Proved equal to a full rebuild.** `ci/check_incremental.py` replays the data: a build
+  as if it ended mid-month (`transactions_through`), then an incremental run with the
+  rest, compared row for row with a from-scratch build (`EXCEPT ALL` both ways). It runs
+  in CI on the sample, and passed on the full data:
+
+  ```
+  OK  int_customer_month_state:      23,851,308 rows, 0 differences
+  OK  fct_sales:                     31,788,324 rows, 0 differences
+  OK  dim_customer_segment_history:  6,474,464 rows, 0 differences
+  ```
+
+| Build | Before | Now |
+|---|---:|---:|
+| Weekly refresh (`dbt build`) | 3.8 min | 1.6 min |
+| `fct_sales` | ~80 s | 5 s |
+| `int_customer_month_state` + history | ~3 min | ~1 min |
+| From scratch (`--full-refresh`) | 3.8 min | 3.1 min |
+
+The staging tables still re-read the 3.5 GB CSV on every run: a CSV has no way to read
+only new rows. With a database or date-partitioned files as the source, staging could be
+incremental too.
+
 ## CI
 
 `.github/workflows/dbt-ci.yml` runs on every push and pull request that touches this folder:
@@ -162,7 +205,8 @@ the end date fell through to One-Time (1,240 customers). The rule is now `<= 30`
    are not in the repo. The sample has the same columns and includes the edge cases:
    never-buyers, messy ages and postal codes, duplicates and customers on every segment
    boundary. It uses the separate `ci` target, so it never touches `ci360_dbt.duckdb`.
-3. **Publish** the dbt docs site to GitHub Pages (on `main`).
+3. **Check the incremental models** against the full build (`ci/check_incremental.py`).
+4. **Publish** the dbt docs site to GitHub Pages (on `main`).
 
 ## Run it
 
@@ -172,7 +216,9 @@ py -3.13 -m venv .venv                # dbt does not support Python 3.14 yet
 .venv\Scripts\activate
 pip install -r requirements-ci.txt    # dbt-duckdb + sqlfluff, pinned
 dbt deps                              # dbt_utils, pinned in package-lock.yml
-dbt build                             # models, data tests and unit tests, about 4 minutes
+dbt build                             # models, data tests and unit tests, about 1.5 minutes
+                                      # (~3 min the first time or with --full-refresh)
+python ci/check_incremental.py --reference ci360_dbt.duckdb   # incremental == full rebuild
 dbt source freshness                  # warns: the H&M extract ends 2020-09-22
 sqlfluff lint models tests macros     # SQL style checks
 dbt docs generate && dbt docs serve   # lineage graph (run dbt build again before pushing:
