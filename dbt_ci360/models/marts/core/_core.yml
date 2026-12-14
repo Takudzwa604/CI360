@@ -36,13 +36,21 @@ models:
         description: Always 1 (one row per unit).
       - name: revenue
         description: Price of the unit in dataset units (scaled, not currency).
-        data_tests: [not_null]
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, inclusive: false}
 
   - name: dim_date
     description: One row per calendar day from the first to the last transaction date.
     columns:
       - name: date_day
-        data_tests: [unique, not_null]
+        description: No missing days between the first and last date.
+        data_tests:
+          - unique
+          - not_null
+          - dbt_utils.sequential_values:
+              arguments: {interval: 1, datepart: day}
       - name: day_of_week
         description: ISO day of week, 1 = Monday.
 
@@ -72,6 +80,22 @@ models:
       at every month-end with the same rules as customer_segments; each row is a
       period in one segment, valid from valid_from (inclusive) to valid_to
       (exclusive, NULL for the current row).
+    data_tests:
+      # Each customer's periods must tile time exactly: no overlaps, no gaps.
+      - dbt_utils.mutually_exclusive_ranges:
+          arguments:
+            lower_bound_column: valid_from
+            upper_bound_column: coalesce(valid_to, date '9999-12-31')
+            partition_by: customer_id
+            gaps: not_allowed
+      # A new period only starts when the segment actually changes.
+      - dbt_utils.expression_is_true:
+          arguments: {expression: "segment != previous_segment"}
+          config: {where: "previous_segment is not null"}
+      # Exactly one current row per customer.
+      - dbt_utils.unique_combination_of_columns:
+          arguments: {combination_of_columns: [customer_id]}
+          config: {where: "is_current"}
     columns:
       - name: segment_history_id
         description: customer_id + valid_from.

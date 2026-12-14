@@ -4,7 +4,7 @@
 
 CI360 loads the H&M Personalized Fashion dataset into MySQL, works out who each customer is (value, recency, segment), predicts who is about to stop buying, and puts a price on that risk. A FastAPI backend serves it all as a JSON API and an interactive dashboard, including a worklist that tells a retention team **who to contact first**.
 
-**How it's built:** a verified, resumable loader brings the raw data into MySQL; a **dbt** project on **DuckDB** cleans it and builds customer metrics, segments and a star schema with a type 2 segment history, with 53 data tests and 5 unit tests that must pass before anything is published (checked in CI on every push); a leakage-free **random forest** scores churn risk; and an **Apache Airflow** DAG runs the whole refresh in order, with retries.
+**How it's built:** a verified, resumable loader brings the raw data into MySQL; a **dbt** project on **DuckDB** cleans it and builds customer metrics, segments and a star schema with a type 2 segment history, with 62 data tests, 5 unit tests and enforced contracts on the tables the API reads, all of which must pass before anything is published (checked in CI on every push); a leakage-free **random forest** scores churn risk; and an **Apache Airflow** DAG runs the whole refresh in order, with retries.
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
@@ -104,7 +104,7 @@ FastAPI generates interactive documentation at `/docs`, where every endpoint can
 ```mermaid
 flowchart LR
     CSV["H&M CSVs<br/>transactions · customers · articles"]
-    DBT["dbt on DuckDB (local)<br/>dbt_ci360/ · 13 models, 53 tests, 5 unit tests"]
+    DBT["dbt on DuckDB (local)<br/>dbt_ci360/ · 13 models, 62 tests, 5 unit tests"]
     MYSQL[("MySQL<br/>raw + derived tables")]
     CHURN["Churn model<br/>score_churn.py"]
     CRM["CRM build<br/>build_crm_customers.py"]
@@ -112,7 +112,7 @@ flowchart LR
     UI["Dashboard + JSON API"]
 
     CSV -->|batch load| MYSQL
-    CSV -->|build + test in ~5 min| DBT
+    CSV -->|build + test in ~4 min| DBT
     DBT -->|push_metrics.py| MYSQL
     MYSQL --> CHURN -->|churn_risk_score| MYSQL
     MYSQL --> CRM -->|crm_customers| MYSQL
@@ -121,7 +121,7 @@ flowchart LR
 
 The refresh steps (dbt build → push → churn scoring → CRM build) run as one Apache Airflow DAG; see [Orchestration with Airflow](#orchestration-with-airflow).
 
-**Why MySQL, DuckDB and dbt?** MySQL holds the data the API serves. Heavy aggregation (per-customer lifetime value, segments, monthly revenue, article summaries) runs in **DuckDB** straight from the CSVs on a laptop (the whole dbt build, including the 31.8M-row star schema, takes about 5 minutes); the same work as correlated `UPDATE`s on a remote MySQL server is far slower. **dbt** organises that SQL into staging models (the data cleaning), CRM marts (the metrics and segments the API serves) and a star schema for analysis (see [Star schema and segment history](#star-schema-and-segment-history)), and runs 53 data tests on every build: unique keys, no orphan transactions across all 31.8M rows, revenue reconciliation and a row count that must match the source. `push_metrics.py` copies the small results to MySQL only if the last build passed every test.
+**Why MySQL, DuckDB and dbt?** MySQL holds the data the API serves. Heavy aggregation (per-customer lifetime value, segments, monthly revenue, article summaries) runs in **DuckDB** straight from the CSVs on a laptop (the whole dbt build, including the 31.8M-row star schema, takes about 4 minutes); the same work as correlated `UPDATE`s on a remote MySQL server is far slower. **dbt** organises that SQL into staging models (the data cleaning), CRM marts (the metrics and segments the API serves) and a star schema for analysis (see [Star schema and segment history](#star-schema-and-segment-history)), and runs 62 data tests on every build: unique keys, no orphan transactions across all 31.8M rows, revenue reconciliation, a row count that must match the source, and no gaps or overlaps in the segment history. The four tables pushed to MySQL have **enforced contracts**: if a column the API depends on is renamed, dropped or changes type, the build fails instead of the API. `push_metrics.py` copies the small results to MySQL only if the last build passed every test.
 
 ---
 
@@ -380,8 +380,9 @@ cp api/.env.example api/.env     # then fill in DB_HOST, DB_PORT, DB_USER, DB_PA
 **3. Build the analytics** (in this order):
 
 ```bash
-cd dbt_ci360                        # first time: py -3.13 -m venv .venv && .venv\Scripts\pip install dbt-duckdb
-.venv\Scripts\dbt build             # local: build + test metrics and segments from the CSVs (~5 min)
+cd dbt_ci360                        # first time: py -3.13 -m venv .venv && .venv\Scripts\pip install -r requirements-ci.txt
+.venv\Scripts\dbt deps              # install dbt_utils (pinned in package-lock.yml)
+.venv\Scripts\dbt build             # local: build + test metrics and segments from the CSVs (~4 min)
 cd ..
 python push_metrics.py              # copy results to MySQL (only if every dbt test passed)
 mysql < setup_relationships.sql     # foreign keys (or run it in your SQL client)
@@ -430,7 +431,7 @@ flowchart LR
 | Task | What it does | On failure |
 |---|---|---|
 | `check_mysql` | Confirms MySQL is reachable and the source tables exist | Retries 3× (the usual cause is the VPN) |
-| `dbt_build` | Builds the 13 models from the CSVs and runs the 53 data tests and 5 unit tests | Stops the run: a failed test is a real data problem |
+| `dbt_build` | Installs dbt packages, builds the 13 models from the CSVs and runs the 62 data tests and 5 unit tests | Stops the run: a failed test is a real data problem |
 | `push_metrics` | Copies the tested tables to MySQL | Retries 3× |
 | `score_churn` | Retrains the churn model and scores every customer | Retries 3× |
 | `build_crm_customers` | Builds `crm_customers` | Retries 3× |

@@ -1,0 +1,15 @@
+version: 2
+
+# Who owns which models. Access levels are set per folder in dbt_project.yml:
+# the CRM marts and the star schema are public (read by the API and by analysts);
+# staging is protected (project-internal); the intermediate model is private to
+# the analytics group, so only the star schema can build on it.
+groups:
+  - name: crm
+    owner:
+      name: Takudzwa Manyika
+    description: Tables pushed to MySQL and served by the CI360 API.
+  - name: analytics
+    owner:
+      name: Takudzwa Manyika
+    description: Star schema and segment history for analysis and BI tools.

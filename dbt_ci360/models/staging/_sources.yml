@@ -6,6 +6,14 @@ sources:
     tables:
       - name: transactions
         description: One row per item purchased (31.8M rows, Sep 2018 - Sep 2020).
+        # `dbt source freshness` warns when the newest transaction is more than 8 days
+        # old (the refresh is weekly). The H&M file is a fixed extract that ends on
+        # 2020-09-22, so it always warns here; on a live feed this would flag a stalled
+        # load before a refresh republished stale numbers. Warn only, never error.
+        config:
+          loaded_at_field: cast(t_dat as timestamp)
+          freshness:
+            warn_after: {count: 8, period: day}
         meta:
           external_location: >-
             read_csv('{{ var("data_dir") }}/transactions.csv', header=true,

@@ -51,7 +51,7 @@ with DAG(
 
     dbt_build = BashOperator(
         task_id="dbt_build",
-        bash_command=f"cd dbt_ci360 && {DBT} build --profiles-dir .",
+        bash_command=f"cd dbt_ci360 && {DBT} deps --profiles-dir . && {DBT} build --profiles-dir .",
         retries=0,
         execution_timeout=timedelta(minutes=45),
         **common,

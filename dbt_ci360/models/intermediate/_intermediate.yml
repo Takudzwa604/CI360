@@ -6,10 +6,13 @@ models:
       Each purchasing customer's lifetime value to date, last purchase and days since
       it, at every month-end from their first purchase (the last snapshot is the
       dataset end). A view: it is only read by dim_customer_segment_history.
+      No data tests of its own: as a view, each test would recompute the whole
+      31.8M-row aggregation (about 2 minutes each). Its inputs (stg_transactions keys
+      and dates) are tested not-null, and its only consumer,
+      dim_customer_segment_history, is tested for keys, gaps and overlaps.
     columns:
       - name: customer_id
-        data_tests: [not_null]
       - name: as_of_date
-        data_tests: [not_null]
+        description: Month-end, or the dataset end for the final month.
       - name: days_since_last_purchase
         description: Never negative; a purchase can only be counted on or before as_of_date.

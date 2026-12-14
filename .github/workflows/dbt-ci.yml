@@ -38,6 +38,9 @@ jobs:
       - name: Install dbt and sqlfluff
         run: pip install -r requirements-ci.txt
 
+      - name: Install dbt packages (dbt_utils, pinned in package-lock.yml)
+        run: dbt deps
+
       - name: Lint SQL (sqlfluff)
         run: sqlfluff lint models tests macros
 

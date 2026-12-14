@@ -94,6 +94,16 @@ On the full data that is **16,666** customers. The table has 6.47M periods for t
 - **Generic:** `unique` and `not_null` on every key; `relationships` from all 31.8M
   transactions to customers and articles (no orphans), and from `fct_sales` to all three
   dimensions; `accepted_values` on sales channel, age band and segment.
+- **dbt_utils** ([package](https://hub.getdbt.com/dbt-labs/dbt_utils/latest/), pinned in
+  `package-lock.yml`):
+  - `mutually_exclusive_ranges`: each customer's history periods tile time exactly, with
+    no gaps and no overlaps
+  - `expression_is_true`: a new history period always has a different segment from the
+    previous one; a product never has more buyers than units sold; first purchase is
+    never after last purchase; expected 90-day spend never exceeds lifetime value
+  - `unique_combination_of_columns`: exactly one current history row per customer
+  - `sequential_values`: `dim_date` has no missing days
+  - `accepted_range`: ages 16–99, positive revenue, lifetime value and units sold
 - **Custom** (`tests/`):
   - `assert_transactions_match_source`: row count equals transactions.csv (31,788,324)
   - `assert_revenue_reconciles`: transactions, article summary and monthly revenue agree exactly
@@ -116,11 +126,37 @@ The boundary unit test caught a real bug: the rules used `< 30` days for High-Va
 and `31–90` for Growth Potential, so a high-value customer last seen exactly 30 days before
 the end date fell through to One-Time (1,240 customers). The rule is now `<= 30`.
 
+## Contracts, access and freshness
+
+- **Contracts.** The four CRM tables (`article_summary`, `monthly_revenue`,
+  `customer_metrics`, `customer_segments`) are read by `push_metrics.py` and the API, so
+  their columns and types are declared in `models/marts/crm/_marts.yml` with
+  `contract: {enforced: true}`, plus `primary_key` and `not_null` constraints that DuckDB
+  checks on insert. Changing a column without updating the contract fails the build:
+
+  ```
+  This model has an enforced contract that failed.
+  | column_name | definition_type | contract_type | mismatch_reason    |
+  | revenue     | DOUBLE          | DECIMAL(38,5) | data type mismatch |
+  ```
+
+- **Groups and access** (`models/_groups.yml`, `dbt_project.yml`): the CRM marts belong to
+  the `crm` group and the star schema to `analytics`; both are `public`. Staging is
+  `protected`, and `int_customer_month_state` is `private` to `analytics`, so only the star
+  schema can build on it.
+
+- **Source freshness.** `dbt source freshness` warns when the newest transaction is more
+  than 8 days old (the Airflow refresh is weekly). The H&M file is a fixed extract ending
+  2020-09-22, so here it always reports `WARN`; on a live feed it would flag a stalled
+  load before a refresh republished stale numbers. It warns rather than errors, so it
+  never blocks a build.
+
 ## CI
 
 `.github/workflows/dbt-ci.yml` runs on every push and pull request that touches this folder:
 
-1. **Lint** the SQL with sqlfluff (`.sqlfluff`: DuckDB dialect, lowercase keywords).
+1. **Lint** the SQL with sqlfluff (`.sqlfluff`: DuckDB dialect, lowercase keywords), then
+   install dbt packages (`dbt deps`).
 2. **Build** every model and run all data and unit tests on a small synthetic dataset
    (`ci/make_sample_data.py`, committed in `ci/sample_data/`), because the 3.5 GB H&M CSVs
    are not in the repo. The sample has the same columns and includes the edge cases:
@@ -135,7 +171,9 @@ cd dbt_ci360
 py -3.13 -m venv .venv                # dbt does not support Python 3.14 yet
 .venv\Scripts\activate
 pip install -r requirements-ci.txt    # dbt-duckdb + sqlfluff, pinned
-dbt build                             # models, data tests and unit tests, about 5 minutes
+dbt deps                              # dbt_utils, pinned in package-lock.yml
+dbt build                             # models, data tests and unit tests, about 4 minutes
+dbt source freshness                  # warns: the H&M extract ends 2020-09-22
 sqlfluff lint models tests macros     # SQL style checks
 dbt docs generate && dbt docs serve   # lineage graph (run dbt build again before pushing:
                                       # docs generate overwrites the results push checks)

@@ -1,43 +1,134 @@
 version: 2
 
+# These four tables are pushed to MySQL and served by the API, so they have enforced
+# contracts: the build fails if a column is renamed, dropped, added or changes type,
+# instead of the API breaking later. Constraints are checked by DuckDB on insert.
 models:
   - name: article_summary
     description: Units sold, unique buyers and revenue per product.
+    config:
+      contract: {enforced: true}
+    constraints:
+      - type: primary_key
+        columns: [article_id]
     columns:
       - name: article_id
+        data_type: bigint
+        constraints: [{type: not_null}]
         data_tests: [unique, not_null]
+      - name: units_sold
+        data_type: bigint
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 1}
+      - name: unique_customers
+        data_type: bigint
+        description: Never more than units_sold.
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments: {expression: "<= units_sold"}
+      - name: revenue
+        data_type: decimal(38,5)
 
   - name: monthly_revenue
     description: Revenue per month, Sep 2018 - Sep 2020.
+    config:
+      contract: {enforced: true}
     columns:
       - name: month
+        data_type: varchar
+        description: YYYY-MM.
+        constraints: [{type: not_null}]
         data_tests: [unique, not_null]
+      - name: revenue
+        data_type: decimal(38,5)
 
   - name: customer_metrics
     description: Lifetime value, purchase counts, dates and cohort for every registered customer.
+    config:
+      contract: {enforced: true}
+    constraints:
+      - type: primary_key
+        columns: [customer_id]
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments: {expression: "first_purchase_date <= last_purchase_date"}
+          config: {where: "first_purchase_date is not null"}
     columns:
       - name: customer_id
+        data_type: varchar
+        constraints: [{type: not_null}]
         data_tests: [unique, not_null]
+      - name: age
+        data_type: integer
+        description: NULL when missing or not a number in the source.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 16, max_value: 99}
       - name: customer_lifetime_value
+        data_type: decimal(38,2)
         description: Total spend rounded to 2 decimals; 0 for customers who never bought.
+        constraints: [{type: not_null}]
         data_tests: [not_null]
+      - name: total_transactions
+        data_type: bigint
+        description: Items bought; 0 for customers who never bought.
+      - name: first_purchase_date
+        data_type: date
+      - name: last_purchase_date
+        data_type: date
+      - name: days_since_last_purchase
+        data_type: bigint
+        description: Days from the last purchase to the dataset end (2020-09-22).
+      - name: tenure_days
+        data_type: bigint
+        description: Days from the first purchase to the dataset end.
+      - name: cohort_month
+        data_type: varchar
+        description: Month of first purchase, YYYY-MM.
 
   - name: customer_segments
     description: Value + recency segment and expected 90-day spend for each purchasing customer.
+    config:
+      contract: {enforced: true}
+    constraints:
+      - type: primary_key
+        columns: [customer_id]
     columns:
       - name: customer_id
+        data_type: varchar
+        constraints: [{type: not_null}]
         data_tests:
           - unique
           - not_null
           - relationships:
               arguments: {to: ref('customer_metrics'), field: customer_id}
       - name: segment
+        data_type: varchar
+        constraints: [{type: not_null}]
         data_tests:
           - not_null
           - accepted_values:
               arguments: {values: ['High-Value Loyal', 'Growth Potential', 'One-Time', 'Dormant', 'At-Risk']}
+      - name: customer_lifetime_value
+        data_type: decimal(38,2)
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, inclusive: false}
+      - name: total_transactions
+        data_type: bigint
+      - name: days_since_last_purchase
+        data_type: bigint
+      - name: tenure_days
+        data_type: bigint
       - name: expected_90d_spend
-        description: Lifetime value x 90 / max(tenure days, 90).
+        data_type: double
+        description: >
+          Lifetime value x 90 / max(tenure days, 90), so never more than lifetime value
+          (the test allows 1e-9 for floating-point rounding).
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments: {expression: "<= customer_lifetime_value + 1e-9"}
 
 exposures:
   - name: ci360_api
