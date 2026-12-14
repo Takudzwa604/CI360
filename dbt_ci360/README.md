@@ -4,8 +4,9 @@
 [dbt docs: lineage graph, models, columns and tests](https://takudzwa604.github.io/CI360/)
 
 The CI360 analytics layer, built as a [dbt](https://www.getdbt.com/) project on DuckDB:
-staging models for the data cleaning, marts for the metrics and segments, and dbt tests
-that validate every build.
+staging models for the data cleaning, CRM marts for the metrics and segments the API
+serves, a star schema with a type 2 segment history for analysis, and dbt tests that
+validate every build.
 
 This is the build step of CI360. It reads the CSVs from the project root into
 `ci360_dbt.duckdb`; `../push_metrics.py` then copies the tested results to MySQL,
@@ -14,11 +15,12 @@ and refuses to unless the last `dbt build` passed every test.
 ## Lineage
 
 ```
-CSVs (sources)          staging                 marts
-transactions.csv  ──>  stg_transactions  ──┬──> article_summary ──┐
-customers.csv     ──>  stg_customers    ──┤──> monthly_revenue ──┤
-articles.csv      ──>  stg_articles     ──┘──> customer_metrics ─┼──> exposure: CI360 API
-                                                   └─> customer_segments ┘
+CSVs (sources)     staging              intermediate / marts
+transactions.csv ─> stg_transactions ─┬─> marts/crm:  article_summary, monthly_revenue,
+customers.csv    ─> stg_customers   ──┤               customer_metrics ─> customer_segments ─> exposure: CI360 API
+articles.csv     ─> stg_articles    ──┤
+                                      ├─> marts/core: fct_sales, dim_date, dim_articles, dim_customers
+                                      └─> int_customer_month_state ─> dim_customer_segment_history
 ```
 
 The interactive version is published at **https://takudzwa604.github.io/CI360/** (built by CI from the synthetic sample, so model and column docs, tests and lineage are real; row counts are not). Locally, `dbt docs generate && dbt docs serve`.
@@ -28,24 +30,78 @@ The interactive version is published at **https://takudzwa604.github.io/CI360/**
 | Staging | `stg_transactions` | Typed on read; price as DECIMAL(10,5) to match MySQL; duplicates kept (no quantity column) |
 | | `stg_customers` | Blank / "NULL" / non-numeric ages and postal codes become NULL; placeholder postal code flagged |
 | | `stg_articles` | Leading-zero `article_id` cast to BIGINT; empty descriptions become NULL |
-| Marts | `article_summary` | Units, unique buyers and revenue per product |
+| Marts: CRM (`marts/crm`) | `article_summary` | Units, unique buyers and revenue per product |
 | | `monthly_revenue` | Revenue per month |
 | | `customer_metrics` | Lifetime value, counts, first/last purchase, recency, tenure, cohort |
 | | `customer_segments` | Value + recency segment and expected 90-day spend per purchasing customer |
+| Intermediate | `int_customer_month_state` | Each customer's lifetime value and recency at every month-end (a view) |
+| Marts: core (`marts/core`) | `fct_sales` | Sales fact: one row per unit sold (31.8M), keyed to the three dimensions |
+| | `dim_customers` | One row per customer: age band, cohort, lifetime value, current segment |
+| | `dim_articles` | One row per product, with readable attribute names |
+| | `dim_date` | One row per calendar day: year, quarter, month, ISO week, weekend flag |
+| | `dim_customer_segment_history` | Type 2 history: one row per period a customer spent in a segment |
+
+The CRM marts are what `push_metrics.py` copies to MySQL for the API; they build in the
+`main` schema exactly as before. The core layer builds in `main_core` and is for analysis
+and BI tools: it does not change anything the API serves.
+
+### Star schema
+
+```
+                 dim_date (date_day)
+                        │
+dim_customers ──── fct_sales ──── dim_articles
+(customer_id)    sales_line_id    (article_id)
+      │          date_day, customer_id, article_id,
+      │          sales_channel, quantity, revenue
+      │
+dim_customer_segment_history (customer_id, valid_from, valid_to, is_current)
+```
+
+`relationships` tests check every one of the 31.8M fact rows against all three dimensions.
+
+### Segment history (SCD type 2)
+
+`customer_segments` only says where each customer is now. `dim_customer_segment_history`
+says where they were at every month-end, so you can see movement: which High-Value Loyal
+customers slipped to At-Risk, and when. Segments are evaluated with the **same rules**
+(the `segment_case` macro in `macros/`, shared with `customer_segments`), consecutive
+months in the same segment are collapsed into one row, and each row has `valid_from`,
+`valid_to` (exclusive, NULL while current) and `previous_segment`.
+
+The H&M data is a fixed two-year extract, so the history is rebuilt from the transactions
+rather than captured over time with a dbt snapshot; on a live source the same table would
+come from a snapshot of `customer_segments` taken after each refresh.
+
+Example: which customers are At-Risk now but were once High-Value Loyal (the ones most
+worth winning back)?
+
+```sql
+select distinct cur.customer_id
+from main_core.dim_customer_segment_history as cur
+inner join main_core.dim_customer_segment_history as past
+    on past.customer_id = cur.customer_id and past.segment = 'High-Value Loyal'
+where cur.is_current and cur.segment = 'At-Risk'
+```
+
+On the full data that is **16,666** customers. The table has 6.47M periods for the
+1,361,697 buyers (about 4.8 each); the most common move is One-Time → At-Risk (1.56M).
 
 ## Tests
 
 `dbt build` runs every model and then its tests; a failing test stops downstream models.
 
 - **Generic:** `unique` and `not_null` on every key; `relationships` from all 31.8M
-  transactions to customers and articles (no orphans); `accepted_values` on sales
-  channel and segment.
+  transactions to customers and articles (no orphans), and from `fct_sales` to all three
+  dimensions; `accepted_values` on sales channel, age band and segment.
 - **Custom** (`tests/`):
   - `assert_transactions_match_source`: row count equals transactions.csv (31,788,324)
   - `assert_revenue_reconciles`: transactions, article summary and monthly revenue agree exactly
   - `assert_every_purchaser_segmented`: every buyer has exactly one segment
   - `assert_no_future_purchases`: no negative recency or tenure
-- **Unit tests** (`_staging_unit_tests.yml`, `_marts_unit_tests.yml`): small hand-written
+  - `assert_segment_history_matches_current`: every customer's current history row has
+    the same segment as `customer_segments`, so the history and the API never disagree
+- **Unit tests** (`_staging_unit_tests.yml`, `crm/_marts_unit_tests.yml`, `core/_core.yml`): small hand-written
   inputs with known answers, run before each model is built:
   - `segment_rules_at_every_boundary`: each segment rule at 29/30/31, 90/91 and 180/181 days
     and at the value thresholds; non-buyers excluded
@@ -53,6 +109,8 @@ The interactive version is published at **https://takudzwa604.github.io/CI360/**
   - `recency_is_measured_from_the_dataset_end`: recency counts back from the last date in
     the data, not from today
   - `customer_cleaning_rules`: blank / "NULL" / non-numeric ages and postal codes become NULL
+  - `segment_history_collapses_unchanged_months`: unchanged months merge into one period,
+    a change opens a new one, and only the last period is current
 
 The boundary unit test caught a real bug: the rules used `< 30` days for High-Value Loyal
 and `31–90` for Growth Potential, so a high-value customer last seen exactly 30 days before
@@ -77,8 +135,8 @@ cd dbt_ci360
 py -3.13 -m venv .venv                # dbt does not support Python 3.14 yet
 .venv\Scripts\activate
 pip install -r requirements-ci.txt    # dbt-duckdb + sqlfluff, pinned
-dbt build                             # models, data tests and unit tests, about a minute
-sqlfluff lint models tests            # SQL style checks
+dbt build                             # models, data tests and unit tests, about 5 minutes
+sqlfluff lint models tests macros     # SQL style checks
 dbt docs generate && dbt docs serve   # lineage graph (run dbt build again before pushing:
                                       # docs generate overwrites the results push checks)
 ```

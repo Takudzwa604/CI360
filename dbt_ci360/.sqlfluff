@@ -8,6 +8,7 @@ exclude_rules = layout.spacing, layout.long_lines, structure.column_order, struc
 
 [sqlfluff:templater:jinja]
 apply_dbt_builtins = True
+load_macros_from_path = macros
 
 [sqlfluff:templater:jinja:context]
 data_dir = ..

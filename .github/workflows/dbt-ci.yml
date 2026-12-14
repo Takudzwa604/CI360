@@ -39,7 +39,7 @@ jobs:
         run: pip install -r requirements-ci.txt
 
       - name: Lint SQL (sqlfluff)
-        run: sqlfluff lint models tests
+        run: sqlfluff lint models tests macros
 
       - name: Check the sample data is up to date
         run: |

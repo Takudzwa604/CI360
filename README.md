@@ -4,7 +4,7 @@
 
 CI360 loads the H&M Personalized Fashion dataset into MySQL, works out who each customer is (value, recency, segment), predicts who is about to stop buying, and puts a price on that risk. A FastAPI backend serves it all as a JSON API and an interactive dashboard, including a worklist that tells a retention team **who to contact first**.
 
-**How it's built:** a verified, resumable loader brings the raw data into MySQL; a **dbt** project on **DuckDB** cleans it and builds customer metrics and segments, with 27 data tests and 4 unit tests that must pass before anything is published (checked in CI on every push); a leakage-free **random forest** scores churn risk; and an **Apache Airflow** DAG runs the whole refresh in order, with retries.
+**How it's built:** a verified, resumable loader brings the raw data into MySQL; a **dbt** project on **DuckDB** cleans it and builds customer metrics, segments and a star schema with a type 2 segment history, with 53 data tests and 5 unit tests that must pass before anything is published (checked in CI on every push); a leakage-free **random forest** scores churn risk; and an **Apache Airflow** DAG runs the whole refresh in order, with retries.
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
@@ -32,6 +32,7 @@ CI360 loads the H&M Personalized Fashion dataset into MySQL, works out who each 
 - [The data](#the-data)
 - [Database schema](#database-schema)
 - [Customer segmentation](#customer-segmentation)
+- [Star schema and segment history](#star-schema-and-segment-history)
 - [Churn prediction](#churn-prediction)
 - [Revenue at risk and the worklist](#revenue-at-risk-and-the-worklist)
 - [API reference](#api-reference)
@@ -103,7 +104,7 @@ FastAPI generates interactive documentation at `/docs`, where every endpoint can
 ```mermaid
 flowchart LR
     CSV["H&M CSVs<br/>transactions · customers · articles"]
-    DBT["dbt on DuckDB (local)<br/>dbt_ci360/ · 7 models, 27 tests, 4 unit tests"]
+    DBT["dbt on DuckDB (local)<br/>dbt_ci360/ · 13 models, 53 tests, 5 unit tests"]
     MYSQL[("MySQL<br/>raw + derived tables")]
     CHURN["Churn model<br/>score_churn.py"]
     CRM["CRM build<br/>build_crm_customers.py"]
@@ -111,7 +112,7 @@ flowchart LR
     UI["Dashboard + JSON API"]
 
     CSV -->|batch load| MYSQL
-    CSV -->|build + test in ~1 min| DBT
+    CSV -->|build + test in ~5 min| DBT
     DBT -->|push_metrics.py| MYSQL
     MYSQL --> CHURN -->|churn_risk_score| MYSQL
     MYSQL --> CRM -->|crm_customers| MYSQL
@@ -120,7 +121,7 @@ flowchart LR
 
 The refresh steps (dbt build → push → churn scoring → CRM build) run as one Apache Airflow DAG; see [Orchestration with Airflow](#orchestration-with-airflow).
 
-**Why MySQL, DuckDB and dbt?** MySQL holds the data the API serves. Heavy aggregation (per-customer lifetime value, segments, monthly revenue, article summaries) runs in **DuckDB** straight from the CSVs on a laptop in about a minute; the same work as correlated `UPDATE`s on a remote MySQL server is far slower. **dbt** organises that SQL into staging models (the data cleaning) and marts (metrics and segments), and runs 27 tests on every build: unique keys, no orphan transactions across all 31.8M rows, revenue reconciliation and a row count that must match the source. `push_metrics.py` copies the small results to MySQL only if the last build passed every test.
+**Why MySQL, DuckDB and dbt?** MySQL holds the data the API serves. Heavy aggregation (per-customer lifetime value, segments, monthly revenue, article summaries) runs in **DuckDB** straight from the CSVs on a laptop (the whole dbt build, including the 31.8M-row star schema, takes about 5 minutes); the same work as correlated `UPDATE`s on a remote MySQL server is far slower. **dbt** organises that SQL into staging models (the data cleaning), CRM marts (the metrics and segments the API serves) and a star schema for analysis (see [Star schema and segment history](#star-schema-and-segment-history)), and runs 53 data tests on every build: unique keys, no orphan transactions across all 31.8M rows, revenue reconciliation and a row count that must match the source. `push_metrics.py` copies the small results to MySQL only if the last build passed every test.
 
 ---
 
@@ -218,7 +219,57 @@ Each purchasing customer gets one segment from their lifetime value and how long
 | **Dormant** | Last purchase > 180 days ago | 619,389 | 45.5% | 151,774 | 17.2% | 0.80 |
 | **At-Risk** | Last purchase 91–180 days ago | 217,322 | 16.0% | 114,564 | 13.0% | 0.55 |
 
-The rules live in one place: the dbt model `dbt_ci360/models/marts/customer_segments.sql`. Data tests check that every buyer gets exactly one valid segment, and a unit test checks every rule at its exact boundary (29/30/31, 90/91, 180/181 days). That unit test caught a real bug: the first version used `< 30` days for High-Value Loyal, so 1,240 high-value customers last seen exactly 30 days before the end date fell through to One-Time.
+The rules live in one place: the dbt macro `dbt_ci360/macros/segment_case.sql`, used by `customer_segments` and by the segment history. Data tests check that every buyer gets exactly one valid segment, and a unit test checks every rule at its exact boundary (29/30/31, 90/91, 180/181 days). That unit test caught a real bug: the first version used `< 30` days for High-Value Loyal, so 1,240 high-value customers last seen exactly 30 days before the end date fell through to One-Time.
+
+---
+
+## Star schema and segment history
+
+Alongside the CRM tables, the dbt project builds a star schema in DuckDB for analysis and BI tools. It does not change anything the API serves.
+
+```mermaid
+erDiagram
+    fct_sales }o--|| dim_customers : customer_id
+    fct_sales }o--|| dim_articles : article_id
+    fct_sales }o--|| dim_date : date_day
+    dim_customer_segment_history }o--|| dim_customers : customer_id
+    fct_sales {
+        bigint sales_line_id PK
+        date date_day FK
+        varchar customer_id FK
+        bigint article_id FK
+        varchar sales_channel
+        int quantity
+        decimal revenue
+    }
+    dim_customer_segment_history {
+        varchar segment_history_id PK
+        varchar customer_id FK
+        varchar segment
+        varchar previous_segment
+        date valid_from
+        date valid_to
+        boolean is_current
+    }
+```
+
+- **`fct_sales`**: one row per unit sold (31.8M), tested against all three dimensions.
+- **`dim_customers`**, **`dim_articles`**, **`dim_date`**: age band, cohort and current segment; readable product attributes; calendar attributes.
+- **`dim_customer_segment_history`** is a type 2 slowly changing dimension: the segment each customer was in at every month-end, one row per period, with `valid_from` / `valid_to`. It uses the same rules as the current segments, and a test checks that every customer's current history row matches `customer_segments`.
+
+Example: which customers are At-Risk now but were once High-Value Loyal (the ones most
+worth winning back)?
+
+```sql
+select distinct cur.customer_id
+from main_core.dim_customer_segment_history as cur
+inner join main_core.dim_customer_segment_history as past
+    on past.customer_id = cur.customer_id and past.segment = 'High-Value Loyal'
+where cur.is_current and cur.segment = 'At-Risk'
+```
+
+On the full data that is **16,666** customers. The table has 6.47M periods for the
+1,361,697 buyers (about 4.8 each); the most common move is One-Time → At-Risk (1.56M).
 
 ---
 
@@ -330,7 +381,7 @@ cp api/.env.example api/.env     # then fill in DB_HOST, DB_PORT, DB_USER, DB_PA
 
 ```bash
 cd dbt_ci360                        # first time: py -3.13 -m venv .venv && .venv\Scripts\pip install dbt-duckdb
-.venv\Scripts\dbt build             # local: build + test metrics and segments from the CSVs (~1 min)
+.venv\Scripts\dbt build             # local: build + test metrics and segments from the CSVs (~5 min)
 cd ..
 python push_metrics.py              # copy results to MySQL (only if every dbt test passed)
 mysql < setup_relationships.sql     # foreign keys (or run it in your SQL client)
@@ -379,7 +430,7 @@ flowchart LR
 | Task | What it does | On failure |
 |---|---|---|
 | `check_mysql` | Confirms MySQL is reachable and the source tables exist | Retries 3× (the usual cause is the VPN) |
-| `dbt_build` | Builds the 7 models from the CSVs and runs the 27 tests | Stops the run: a failed test is a real data problem |
+| `dbt_build` | Builds the 13 models from the CSVs and runs the 53 data tests and 5 unit tests | Stops the run: a failed test is a real data problem |
 | `push_metrics` | Copies the tested tables to MySQL | Retries 3× |
 | `score_churn` | Retrains the churn model and scores every customer | Retries 3× |
 | `build_crm_customers` | Builds `crm_customers` | Retries 3× |
@@ -395,7 +446,7 @@ docker compose up -d --build        # first build takes a few minutes
 
 Open `http://localhost:8080` and select `ci360_refresh`. Unpausing it starts a run for the current week straight away and then follows the weekly schedule; while it is unpaused, **Trigger** starts an extra run on demand. Each task's log shows the dbt test results and script output. `docker compose down` stops Airflow.
 
-The stack is Airflow 3.4 in `standalone` mode (scheduler, API server, DAG processor and triggerer in one container) with Postgres for its metadata. The project folder is mounted into the container, so the tasks use the same CSVs, dbt project and credentials as a local run; no secrets are baked into the image. dbt and the project scripts each have their own virtual environment inside the image, so they never clash with Airflow's own packages. In Docker on Windows, `dbt build` takes about 2 minutes (versus about 1 locally) because reading the 3.5 GB CSV through the mount is slower.
+The stack is Airflow 3.4 in `standalone` mode (scheduler, API server, DAG processor and triggerer in one container) with Postgres for its metadata. The project folder is mounted into the container, so the tasks use the same CSVs, dbt project and credentials as a local run; no secrets are baked into the image. dbt and the project scripts each have their own virtual environment inside the image, so they never clash with Airflow's own packages. In Docker on Windows, `dbt build` is slower than locally because reading the 3.5 GB CSV through the mount is slower.
 
 **Verified run:** a full run of the DAG took 37 minutes, almost all of it spent writing to the shared MySQL server, and reproduced every figure in this README exactly: 1,361,697 customers, 45,451.33 revenue at risk and identical segment counts.
 
@@ -410,7 +461,13 @@ CI360/
 │   └── .env.example               Template for DB credentials (copy to .env)
 ├── Data.ipynb                     Create tables and load the raw CSVs into MySQL
 ├── resume_transactions_load.py    Resume an interrupted transactions load safely
-├── dbt_ci360/                     dbt project on DuckDB: cleaning, metrics, segments, tests
+├── dbt_ci360/                     dbt project on DuckDB (details in dbt_ci360/README.md)
+│   ├── models/staging/            Data cleaning, one model per CSV
+│   ├── models/marts/crm/          Metrics and segments pushed to MySQL for the API
+│   ├── models/marts/core/         Star schema: fct_sales, dimensions, segment history
+│   ├── models/intermediate/       Month-end customer state for the history
+│   ├── macros/segment_case.sql    The segment rules, shared by current and history
+│   └── tests/                     Custom data tests
 ├── .github/workflows/dbt-ci.yml   CI: sqlfluff lint, dbt build on a sample, docs to GitHub Pages
 ├── airflow/                       Airflow DAG (ci360_refresh), Dockerfile, docker-compose.yml
 ├── push_metrics.py                Push the tested dbt tables to MySQL
@@ -430,7 +487,7 @@ CI360/
 
 **Limitations**
 - Money values are in H&M's scaled price units, not real currency.
-- Segments and churn scores are a snapshot as of the last date in the data (2020-09-22); there is no live feed.
+- The API's segments and churn scores are a snapshot as of the last date in the data (2020-09-22); there is no live feed. The month-by-month segment history is in the dbt star schema (DuckDB), not yet in the API.
 - The first and last months (Sep 2018, Sep 2020) are partial.
 - The MySQL server is reachable only over the Clarkson VPN, so the API and the Airflow pipeline run locally.
 

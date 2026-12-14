@@ -1,0 +1,15 @@
+version: 2
+
+models:
+  - name: int_customer_month_state
+    description: >
+      Each purchasing customer's lifetime value to date, last purchase and days since
+      it, at every month-end from their first purchase (the last snapshot is the
+      dataset end). A view: it is only read by dim_customer_segment_history.
+    columns:
+      - name: customer_id
+        data_tests: [not_null]
+      - name: as_of_date
+        data_tests: [not_null]
+      - name: days_since_last_purchase
+        description: Never negative; a purchase can only be counted on or before as_of_date.

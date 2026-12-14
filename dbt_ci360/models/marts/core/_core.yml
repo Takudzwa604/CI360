@@ -1,0 +1,114 @@
+version: 2
+
+# Star schema for analysts and BI tools: one sales fact and its dimensions, plus a
+# type 2 history of customer segments. Built in DuckDB (schema main_core); the CRM
+# tables the API serves are in marts/crm and are unchanged by this layer.
+
+models:
+  - name: fct_sales
+    description: >
+      Sales fact. Grain: one row per unit sold (31.8M rows). Exact repeated rows are
+      kept because the source has no quantity column, so each is another unit.
+    columns:
+      - name: sales_line_id
+        description: Surrogate key, unique within a build (not stable across rebuilds).
+        data_tests: [unique, not_null]
+      - name: date_day
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_day}
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_customers'), field: customer_id}
+      - name: article_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_articles'), field: article_id}
+      - name: sales_channel
+        data_tests:
+          - accepted_values:
+              arguments: {values: ['Store', 'Online']}
+      - name: quantity
+        description: Always 1 (one row per unit).
+      - name: revenue
+        description: Price of the unit in dataset units (scaled, not currency).
+        data_tests: [not_null]
+
+  - name: dim_date
+    description: One row per calendar day from the first to the last transaction date.
+    columns:
+      - name: date_day
+        data_tests: [unique, not_null]
+      - name: day_of_week
+        description: ISO day of week, 1 = Monday.
+
+  - name: dim_customers
+    description: >
+      One row per registered customer with lifetime attributes and the current
+      segment (as of the dataset end). Non-buyers have no segment.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: age_band
+        data_tests:
+          - accepted_values:
+              arguments: {values: ['16-24', '25-34', '35-44', '45-54', '55-64', '65+', 'Unknown']}
+      - name: current_segment
+        description: NULL for customers who never bought (or whose spend rounds to 0).
+
+  - name: dim_articles
+    description: One row per product in the catalogue, including products never sold.
+    columns:
+      - name: article_id
+        data_tests: [unique, not_null]
+
+  - name: dim_customer_segment_history
+    description: >
+      Type 2 slowly changing dimension of customer segments. Segments are evaluated
+      at every month-end with the same rules as customer_segments; each row is a
+      period in one segment, valid from valid_from (inclusive) to valid_to
+      (exclusive, NULL for the current row).
+    columns:
+      - name: segment_history_id
+        description: customer_id + valid_from.
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_customers'), field: customer_id}
+      - name: segment
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: ['High-Value Loyal', 'Growth Potential', 'One-Time', 'Dormant', 'At-Risk']}
+      - name: previous_segment
+        description: The segment of the customer's preceding period (NULL for the first).
+      - name: segment_sequence
+        description: 1 for the customer's first period, then 2, 3, ...
+
+unit_tests:
+  - name: segment_history_collapses_unchanged_months
+    description: >
+      Consecutive month-ends in the same segment become one period; a change starts a
+      new period; the last period is current.
+    model: dim_customer_segment_history
+    given:
+      - input: ref('int_customer_month_state')
+        rows:
+          - {customer_id: x, as_of_date: 2020-01-31, lifetime_value_to_date: 2.00, days_since_last_purchase: 5}
+          - {customer_id: x, as_of_date: 2020-02-29, lifetime_value_to_date: 2.00, days_since_last_purchase: 34}
+          - {customer_id: x, as_of_date: 2020-03-31, lifetime_value_to_date: 2.00, days_since_last_purchase: 65}
+          - {customer_id: x, as_of_date: 2020-04-30, lifetime_value_to_date: 2.00, days_since_last_purchase: 95}
+          - {customer_id: y, as_of_date: 2020-03-31, lifetime_value_to_date: 0.50, days_since_last_purchase: 10}
+          - {customer_id: y, as_of_date: 2020-04-30, lifetime_value_to_date: 0.50, days_since_last_purchase: 40}
+    expect:
+      rows:
+        - {customer_id: x, segment_sequence: 1, segment: High-Value Loyal, previous_segment: null,             valid_from: 2020-01-31, valid_to: 2020-02-29, is_current: false}
+        - {customer_id: x, segment_sequence: 2, segment: Growth Potential, previous_segment: High-Value Loyal, valid_from: 2020-02-29, valid_to: 2020-04-30, is_current: false}
+        - {customer_id: x, segment_sequence: 3, segment: At-Risk,          previous_segment: Growth Potential, valid_from: 2020-04-30, valid_to: null,       is_current: true}
+        - {customer_id: y, segment_sequence: 1, segment: One-Time,         previous_segment: null,             valid_from: 2020-03-31, valid_to: null,       is_current: true}

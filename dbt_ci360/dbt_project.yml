@@ -4,6 +4,7 @@ config-version: 2
 profile: ci360
 
 model-paths: ["models"]
+macro-paths: ["macros"]
 test-paths: ["tests"]
 target-path: "target"
 clean-targets: ["target", "dbt_packages"]
@@ -17,5 +18,11 @@ models:
     staging:
       +materialized: table          # read the CSVs once; every mart reuses these
       +schema: staging
+    intermediate:
+      +materialized: view           # building blocks; read only by other models
+      +schema: intermediate
     marts:
       +materialized: table
+      core:
+        +schema: core               # star schema for analysts / BI (main_core)
+      # crm/ stays in the default schema (main): push_metrics.py reads it from there
