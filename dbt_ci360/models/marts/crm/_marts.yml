@@ -129,20 +129,3 @@ models:
         data_tests:
           - dbt_utils.expression_is_true:
               arguments: {expression: "<= customer_lifetime_value + 1e-9"}
-
-exposures:
-  - name: ci360_api
-    type: application
-    label: CI360 API and dashboard
-    maturity: medium
-    url: http://127.0.0.1:8000/dashboard
-    description: >
-      FastAPI dashboard and At-Risk Worklist. These tables are pushed to MySQL
-      (push_metrics.py), combined with churn scores in crm_customers, and served by the API.
-    depends_on:
-      - ref('article_summary')
-      - ref('monthly_revenue')
-      - ref('customer_metrics')
-      - ref('customer_segments')
-    owner:
-      name: Takudzwa Manyika

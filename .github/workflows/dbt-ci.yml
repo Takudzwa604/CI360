@@ -8,9 +8,11 @@ name: dbt CI
 on:
   push:
     branches: [main]
-    paths: ["dbt_ci360/**", "land_transactions.py", ".github/workflows/dbt-ci.yml"]
+    paths: ["dbt_ci360/**", "land_transactions.py", "push_metrics.py", "api/**",
+            ".github/workflows/dbt-ci.yml"]
   pull_request:
-    paths: ["dbt_ci360/**", "land_transactions.py", ".github/workflows/dbt-ci.yml"]
+    paths: ["dbt_ci360/**", "land_transactions.py", "push_metrics.py", "api/**",
+            ".github/workflows/dbt-ci.yml"]
   workflow_dispatch:
 
 permissions:
@@ -43,6 +45,9 @@ jobs:
 
       - name: Lint SQL (sqlfluff)
         run: sqlfluff lint models tests macros
+
+      - name: Exposures match what the API and push_metrics.py read
+        run: python ci/check_exposures.py
 
       - name: Check the sample data is up to date
         run: |

@@ -17,9 +17,9 @@ and refuses to unless the last `dbt build` passed every test.
 
 ```
 sources            staging              intermediate / marts
-transactions/*   ─> stg_transactions ─┬─> marts/crm:  article_summary, monthly_revenue,
-customers.csv    ─> stg_customers   ──┤               customer_metrics ─> customer_segments ─> exposure: CI360 API
-articles.csv     ─> stg_articles    ──┤
+transactions/*   ─> stg_transactions ─┬─> marts/crm:  article_summary, monthly_revenue ─────────> exposure: revenue_dashboard
+customers.csv    ─> stg_customers   ──┤               customer_metrics ─> customer_segments ─> exposure: customer_crm
+articles.csv     ─> stg_articles    ──┤               (customer_metrics also feeds revenue_dashboard)
                                       ├─> marts/core: fct_sales, dim_date, dim_articles, dim_customers
                                       └─> int_customer_month_state ─> dim_customer_segment_history
 ```
@@ -163,6 +163,29 @@ month's first day instead of its total, the check flagged both Decembers.
 a metric". dbt adds the metric when it converts the v1 YAML, and the measure is the form
 this dbt version requires, so the warning cannot be fixed in this project.
 
+## Exposures
+
+`models/exposures.yml` records what uses the dbt tables outside dbt: the two kinds of
+screen in the CI360 API, which reads MySQL after `push_metrics.py` copies the models
+there.
+
+| Exposure | Screens | MySQL tables | dbt models |
+|---|---|---|---|
+| `revenue_dashboard` | Revenue panels of `/dashboard`, `/api/revenue/*`, top products, `/article/{id}` | `monthly_revenue`, `article_summary`, `crm_customers` (customer count) | `monthly_revenue`, `article_summary`, `customer_metrics` |
+| `customer_crm` | At-Risk Worklist, customer profiles, segments, churn risk | `crm_customers`, `hm_customers` | `customer_metrics`, `customer_segments` |
+
+`dbt ls --select +exposure:customer_crm` lists everything the worklist depends on, and
+`dbt build --select +exposure:revenue_dashboard` rebuilds and tests only what the
+dashboard needs. The churn model is not an exposure: it trains on the raw MySQL
+transactions, not on dbt tables.
+
+**Kept in step with the code.** Exposures are hand-written, so they go stale silently.
+`ci/check_exposures.py` (in CI) compares them with the code both ways: every table the
+API reads is listed in some exposure's `meta.mysql_tables` and every listed table is
+read, and every model `push_metrics.py` copies is in some exposure's `depends_on` and
+every `depends_on` model is copied. It fails if `article_summary` is left out. CI now
+also runs when `api/` or `push_metrics.py` change.
+
 ## Tests
 
 `dbt build` runs every model and then its tests; a failing test stops downstream models.
@@ -299,8 +322,9 @@ and 105K rows) and have no date to partition on.
 
 `.github/workflows/dbt-ci.yml` runs on every push and pull request that touches this folder:
 
-1. **Lint** the SQL with sqlfluff (`.sqlfluff`: DuckDB dialect, lowercase keywords), then
-   install dbt packages (`dbt deps`).
+1. **Lint** the SQL with sqlfluff (`.sqlfluff`: DuckDB dialect, lowercase keywords),
+   install dbt packages (`dbt deps`), and check the exposures match what the API and
+   `push_metrics.py` read (`ci/check_exposures.py`).
 2. **Build** every model and run all data and unit tests on a small synthetic dataset
    (`ci/make_sample_data.py`, committed in `ci/sample_data/`), because the 3.5 GB H&M CSVs
    are not in the repo. The sample has the same columns and includes the edge cases:
@@ -326,6 +350,7 @@ dbt build                             # models, data tests and unit tests, about
                                       # (~3 min the first time or with --full-refresh)
 python ci/check_incremental.py --reference ci360_dbt.duckdb   # incremental == full rebuild
 python ci/check_snapshot.py           # snapshot history on changing extracts (sample)
+python ci/check_exposures.py          # exposures == what the API and push_metrics.py read
 set DBT_PROFILES_DIR=.                # mf reads profiles.yml from here
 python ci/check_metrics.py            # metrics == marts (about 2 minutes on the full data)
 mf query --metrics revenue --group-by metric_time__month      # any metric, any dimension

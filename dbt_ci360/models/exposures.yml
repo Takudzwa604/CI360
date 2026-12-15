@@ -1,0 +1,54 @@
+version: 2
+
+# What uses the dbt tables outside dbt. Both are screens of the CI360 FastAPI app
+# (api/main_optimized.py), which reads MySQL: push_metrics.py copies the models below
+# there, and build_crm_customers.py adds churn scores to make crm_customers.
+#
+#   dbt ls --select +exposure:customer_crm      # everything the worklist depends on
+#   dbt build --select +exposure:revenue_dashboard
+#
+# meta.mysql_tables lists the tables each one reads; ci/check_exposures.py fails if
+# the API reads a table no exposure lists, or push_metrics.py copies a model that is
+# not in any exposure's depends_on. The churn model is not an exposure: it trains on
+# the raw MySQL transactions, not on dbt tables.
+
+exposures:
+  - name: revenue_dashboard
+    type: dashboard
+    label: CI360 revenue dashboard
+    maturity: medium
+    url: http://127.0.0.1:8000/dashboard
+    description: >
+      The revenue panels of /dashboard (which also embeds the customer_crm panels) and
+      their endpoints: /viz/monthly-revenue, /viz/top-articles, /api/revenue/monthly,
+      /api/top-articles, /article/{id}, and /api/revenue/summary, whose customer count
+      comes from crm_customers (purchasers in customer_metrics).
+    depends_on:
+      - ref('monthly_revenue')
+      - ref('article_summary')
+      - ref('customer_metrics')
+    owner:
+      name: Takudzwa Manyika
+    config:
+      meta:
+        mysql_tables: [monthly_revenue, article_summary, crm_customers]
+
+  - name: customer_crm
+    type: application
+    label: CI360 customer CRM (At-Risk Worklist, profiles, segments, churn risk)
+    maturity: medium
+    url: http://127.0.0.1:8000/viz/worklist
+    description: >
+      The customer screens, standalone and as panels of /dashboard: the At-Risk
+      Worklist (/viz/worklist, /api/worklist), customer profiles (/customer/{id}),
+      top customers, segment breakdowns and churn risk views. They read crm_customers and hm_customers, which hold the lifetime
+      metrics and segments from these models plus the churn scores from
+      score_churn.py.
+    depends_on:
+      - ref('customer_metrics')
+      - ref('customer_segments')
+    owner:
+      name: Takudzwa Manyika
+    config:
+      meta:
+        mysql_tables: [crm_customers, hm_customers]
