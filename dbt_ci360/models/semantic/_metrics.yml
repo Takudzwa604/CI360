@@ -1,0 +1,100 @@
+version: 2
+
+# CI360 metrics: each defined once here, queryable by any dimension of the semantic
+# models (_semantic_models.yml). Money is in the dataset's scaled price units.
+# ci/check_metrics.py reconciles them with the marts the API serves.
+
+metrics:
+  # ---- revenue ----
+  - name: revenue
+    label: Revenue
+    description: Sum of unit prices sold.
+    type: simple
+    type_params:
+      measure: revenue
+
+  - name: units_sold
+    label: Units sold
+    type: simple
+    type_params:
+      measure: units_sold
+
+  - name: average_unit_price
+    label: Average unit price
+    type: ratio
+    type_params:
+      numerator: revenue
+      denominator: units_sold
+
+  - name: online_revenue
+    label: Online revenue
+    type: simple
+    type_params:
+      measure: revenue
+    filter: "{{ Dimension('sales_line__sales_channel') }} = 'Online'"
+
+  - name: online_revenue_share
+    label: Online share of revenue
+    description: Online revenue / all revenue.
+    type: ratio
+    type_params:
+      numerator: online_revenue
+      denominator: revenue
+
+  - name: revenue_mom_growth
+    label: Revenue growth, month on month
+    description: >
+      (revenue - revenue a month earlier) / revenue a month earlier. Query it by
+      metric_time__month; Sep 2018 and Sep 2020 are partial months.
+    type: derived
+    type_params:
+      expr: (revenue - revenue_prev_month) / revenue_prev_month
+      metrics:
+        - name: revenue
+        - name: revenue
+          offset_window: 1 month
+          alias: revenue_prev_month
+
+  - name: revenue_ytd
+    label: Revenue, year to date
+    description: >
+      Revenue from 1 January to the end of the period. period_agg is `last` so a month
+      shows its closing total (the default, `first`, shows the month's first day).
+    type: cumulative
+    type_params:
+      measure: revenue
+      cumulative_type_params:
+        grain_to_date: year
+        period_agg: last
+
+  # ---- customers ----
+  - name: purchasing_customers
+    label: Purchasing customers
+    description: Distinct customers who bought in the period (not additive across periods).
+    type: simple
+    type_params:
+      measure: purchasing_customers
+
+  - name: revenue_per_customer
+    label: Revenue per purchasing customer
+    type: ratio
+    type_params:
+      numerator: revenue
+      denominator: purchasing_customers
+
+  - name: new_customers
+    label: New customers
+    description: Customers making their first purchase in the period.
+    type: simple
+    type_params:
+      measure: new_customers
+
+  - name: average_lifetime_value
+    label: Average customer lifetime value
+    description: >
+      Average lifetime spend of purchasing customers; by metric_time it groups them by
+      first-purchase cohort.
+    type: simple
+    type_params:
+      measure: lifetime_value
+    filter: "{{ Dimension('customer__is_purchaser') }}"

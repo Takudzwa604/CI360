@@ -1,0 +1,123 @@
+version: 2
+
+# Semantic layer (MetricFlow): the star schema described once as entities, dimensions
+# and measures, so every metric in _metrics.yml is defined in one place and can be
+# sliced by any dimension reachable through an entity join. Query it with `mf query`
+# (see README). Time spine: dim_date (models/marts/core/_core.yml).
+
+semantic_models:
+  - name: sales
+    description: One row per unit sold (fct_sales). The source of every revenue metric.
+    model: ref('fct_sales')
+    defaults:
+      agg_time_dimension: sale_date
+    entities:
+      - name: sales_line
+        type: primary
+        expr: sales_line_id
+      - name: customer
+        type: foreign
+        expr: customer_id
+      - name: article
+        type: foreign
+        expr: article_id
+    dimensions:
+      - name: sale_date
+        type: time
+        expr: date_day
+        type_params:
+          time_granularity: day
+      - name: sales_channel
+        type: categorical
+        description: Store or Online.
+    measures:
+      - name: revenue
+        description: Sum of unit prices (dataset units, not currency).
+        agg: sum
+      - name: units_sold
+        agg: sum
+        expr: quantity
+      - name: purchasing_customers
+        description: Distinct customers who bought in the period (not additive across periods).
+        agg: count_distinct
+        expr: customer_id
+
+  - name: customers
+    description: One row per registered customer (dim_customers), dated by first purchase.
+    model: ref('dim_customers')
+    defaults:
+      agg_time_dimension: first_purchase_date
+    entities:
+      - name: customer
+        type: primary
+        expr: customer_id
+    dimensions:
+      - name: first_purchase_date
+        type: time
+        type_params:
+          time_granularity: day
+      - name: age_band
+        type: categorical
+      - name: current_segment
+        type: categorical
+        description: Segment as of the dataset end (2020-09-22); NULL for non-buyers.
+      - name: is_purchaser
+        type: categorical
+    measures:
+      - name: new_customers
+        description: Customers whose first purchase falls in the period.
+        agg: sum
+        expr: case when is_purchaser then 1 else 0 end
+      - name: lifetime_value
+        description: Lifetime spend per customer, averaged.
+        agg: average
+        expr: customer_lifetime_value
+
+  - name: articles
+    description: >
+      Product attributes (dim_articles), for revenue mix only: CI360 analyses products
+      through customers and revenue, so there are no product-level measures.
+    model: ref('dim_articles')
+    entities:
+      - name: article
+        type: primary
+        expr: article_id
+    dimensions:
+      - name: product_group
+        type: categorical
+      - name: index_group
+        type: categorical
+      - name: garment_group
+        type: categorical
+
+  - name: customer_segment_history
+    description: >
+      Type 2 segment history. MetricFlow joins it on customer and the metric's date, so
+      `customer__segment` is the segment the customer was in when they bought (as of
+      the previous month-end), not their current one. Purchases before a customer's
+      first month-end have no segment yet.
+    model: ref('dim_customer_segment_history')
+    # A type 2 model may not have a primary-type entity (joins use the natural key and
+    # the validity window), so primary_entity only names it.
+    primary_entity: segment_period
+    entities:
+      - name: customer
+        type: natural
+        expr: customer_id
+    dimensions:
+      - name: segment
+        type: categorical
+      - name: segment_valid_from
+        type: time
+        expr: valid_from
+        type_params:
+          time_granularity: day
+          validity_params:
+            is_start: true
+      - name: segment_valid_to
+        type: time
+        expr: valid_to
+        type_params:
+          time_granularity: day
+          validity_params:
+            is_end: true

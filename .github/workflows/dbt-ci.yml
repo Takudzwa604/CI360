@@ -61,6 +61,14 @@ jobs:
         run: |
           python ci/check_incremental.py --reference ci360_ci.duckdb --vars "{data_dir: ci/sample_data}"
 
+      - name: Semantic layer validates and metrics agree with the marts
+        env:
+          DBT_PROFILES_DIR: .
+          DBT_TARGET: ci
+        run: |
+          python ci/check_metrics.py --target ci   # parses for the ci target first
+          mf validate-configs
+
       - name: dbt docs (static site)
         run: |
           N=$(( $(wc -l < ci/sample_data/transactions.csv) - 1 ))

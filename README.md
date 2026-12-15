@@ -4,7 +4,7 @@
 
 CI360 loads the H&M Personalized Fashion dataset into MySQL, works out who each customer is (value, recency, segment), predicts who is about to stop buying, and puts a price on that risk. A FastAPI backend serves it all as a JSON API and an interactive dashboard, including a worklist that tells a retention team **who to contact first**.
 
-**How it's built:** a verified, resumable loader brings the raw data into MySQL; a **dbt** project on **DuckDB** cleans it and builds customer metrics, segments and a star schema with a type 2 segment history, with 66 data tests, 6 unit tests and enforced contracts on the tables the API reads, and incremental models so a refresh only processes new months, all of which must pass before anything is published (checked in CI on every push); a leakage-free **random forest** scores churn risk; and an **Apache Airflow** DAG runs the whole refresh in order, with retries.
+**How it's built:** a verified, resumable loader brings the raw data into MySQL; a **dbt** project on **DuckDB** cleans it and builds customer metrics, segments and a star schema with a type 2 segment history, with 66 data tests, 6 unit tests and enforced contracts on the tables the API reads, incremental models so a refresh only processes new months, and a MetricFlow semantic layer that defines 11 revenue and customer metrics once and is checked against the marts, all of which must pass before anything is published (checked in CI on every push); a leakage-free **random forest** scores churn risk; and an **Apache Airflow** DAG runs the whole refresh in order, with retries.
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)

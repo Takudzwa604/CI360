@@ -92,6 +92,51 @@ where cur.is_current and cur.segment = 'At-Risk'
 On the full data that is **16,666** customers. The table has 6.47M periods for the
 1,361,697 buyers (about 4.8 each); the most common move is One-Time → At-Risk (1.56M).
 
+## Semantic layer (metrics)
+
+`models/semantic/` describes the star schema to [MetricFlow](https://docs.getdbt.com/docs/build/about-metricflow),
+so each metric is defined once and can be sliced by any dimension reachable through a join,
+instead of being re-written in every query, mart and dashboard.
+
+| Semantic model | Built on | Gives |
+|---|---|---|
+| `sales` | `fct_sales` | Measures: revenue, units sold, purchasing customers; `sales_channel` |
+| `customers` | `dim_customers` | Measures: new customers, lifetime value; age band, current segment |
+| `articles` | `dim_articles` | Product group, index group, garment group (revenue mix only) |
+| `customer_segment_history` | `dim_customer_segment_history` | `segment` **at the time of each sale** (type 2 join on the validity window) |
+
+The time spine is `dim_date`. Metrics (`models/semantic/_metrics.yml`):
+
+| Revenue | Customers |
+|---|---|
+| `revenue`, `units_sold`, `average_unit_price` | `purchasing_customers`, `revenue_per_customer` |
+| `online_revenue`, `online_revenue_share` | `new_customers` (by first purchase) |
+| `revenue_mom_growth` (offset 1 month), `revenue_ytd` (cumulative) | `average_lifetime_value` (by first-purchase cohort) |
+
+```bash
+mf query --metrics revenue,revenue_mom_growth,online_revenue_share --group-by metric_time__month
+mf query --metrics revenue,purchasing_customers --group-by customer__segment \
+    --where "{{ TimeDimension('metric_time', 'day') }} >= '2020-01-01'"
+```
+
+The second query splits 2020 revenue by the segment each customer was in **when they bought**,
+something the current-segment column in `dim_customers` cannot answer. One-Time buyers
+brought 83.1K and High-Value Loyal customers 78.4K, from 389,598 and 106,264 customers.
+A blank segment means the purchase came before the customer's first month-end.
+
+**Checked against the marts.** `ci/check_metrics.py` queries the metrics through MetricFlow
+and compares them with the tables the API serves: revenue by month equals
+`monthly_revenue`, total revenue and units equal every staged transaction, revenue by
+segment adds up to the total (the type 2 join neither drops nor duplicates sales),
+`revenue_ytd` in December equals the calendar year, and `new_customers` equals the
+purchasers in `dim_customers`. Every check passes on the full data and on the CI sample.
+When `revenue_ytd` was first written with the default `period_agg: first`, which shows a
+month's first day instead of its total, the check flagged both Decembers.
+
+`mf validate-configs` prints one warning about `revenue_ytd` having "both a measure and
+a metric". dbt adds the metric when it converts the v1 YAML, and the measure is the form
+this dbt version requires, so the warning cannot be fixed in this project.
+
 ## Tests
 
 `dbt build` runs every model and then its tests; a failing test stops downstream models.
@@ -237,7 +282,9 @@ and 105K rows) and have no date to partition on.
    boundary. It uses the separate `ci` target, so it never touches `ci360_dbt.duckdb`.
    The sample CSV is landed as Parquet first, so the landing script is tested too.
 3. **Check the incremental models** against the full build (`ci/check_incremental.py`).
-4. **Publish** the dbt docs site to GitHub Pages (on `main`).
+4. **Check the semantic layer:** the metrics must agree with the marts (`ci/check_metrics.py`)
+   and `mf validate-configs` must pass against the warehouse.
+5. **Publish** the dbt docs site to GitHub Pages (on `main`).
 
 ## Run it
 
@@ -245,12 +292,15 @@ and 105K rows) and have no date to partition on.
 cd dbt_ci360
 py -3.13 -m venv .venv                # dbt does not support Python 3.14 yet
 .venv\Scripts\activate
-pip install -r requirements-ci.txt    # dbt-duckdb + sqlfluff, pinned
+pip install -r requirements-ci.txt    # dbt-duckdb, MetricFlow CLI (mf), sqlfluff; pinned
 dbt deps                              # dbt_utils, pinned in package-lock.yml
 python ../land_transactions.py        # transactions.csv -> ../data/transactions (Parquet)
 dbt build                             # models, data tests and unit tests, about 1.5 minutes
                                       # (~3 min the first time or with --full-refresh)
 python ci/check_incremental.py --reference ci360_dbt.duckdb   # incremental == full rebuild
+set DBT_PROFILES_DIR=.                # mf reads profiles.yml from here
+python ci/check_metrics.py            # metrics == marts (about 2 minutes on the full data)
+mf query --metrics revenue --group-by metric_time__month      # any metric, any dimension
 dbt source freshness                  # warns: the H&M extract ends 2020-09-22
 sqlfluff lint models tests macros     # SQL style checks
 dbt docs generate && dbt docs serve   # lineage graph (run dbt build again before pushing:

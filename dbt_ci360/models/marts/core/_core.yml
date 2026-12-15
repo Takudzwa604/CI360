@@ -42,10 +42,15 @@ models:
               arguments: {min_value: 0, inclusive: false}
 
   - name: dim_date
-    description: One row per calendar day from the first to the last transaction date.
+    description: >
+      One row per calendar day from the first to the last transaction date. Also the
+      semantic layer's time spine (models/semantic).
+    time_spine:
+      standard_granularity_column: date_day
     columns:
       - name: date_day
         description: No missing days between the first and last date.
+        granularity: day
         data_tests:
           - unique
           - not_null
