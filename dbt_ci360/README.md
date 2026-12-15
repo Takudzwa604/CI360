@@ -92,6 +92,32 @@ where cur.is_current and cur.segment = 'At-Risk'
 On the full data that is **16,666** customers. The table has 6.47M periods for the
 1,361,697 buyers (about 4.8 each); the most common move is One-Time → At-Risk (1.56M).
 
+## Snapshot: customer profile history
+
+`snapshots/_snapshots.yml` defines `snap_customers`, a native dbt snapshot of the raw
+customer profile: club status, fashion-news frequency, `FN`, `Active`, age and postal
+code. Each extract overwrites these, so without the snapshot a change such as **leaving
+the club or unsubscribing from fashion news** would be lost, and it is a CRM signal.
+It uses the `check` strategy on every column (the extract has no `updated_at`), and a
+customer missing from an extract gets their version closed (`hard_deletes: invalidate`).
+It runs with every `dbt build` (weekly in Airflow): 16 s for the first run on 1.37M
+customers, 8 s for a run with no changes.
+
+**Why not snapshot segments?** A snapshot only records history from its first run.
+`dim_customer_segment_history` rebuilds segments for every month back to 2018 from the
+transactions, which a snapshot cannot. Snapshots are for what cannot be rebuilt.
+
+**Keep `ci360_dbt.duckdb`.** Every model can be rebuilt from the source files; the
+snapshot cannot. Back the file up instead of deleting it.
+
+**Checked with changing extracts.** The H&M extract never changes, so on it every
+customer has one version. `ci/check_snapshot.py` replays three extracts of the sample
+into a throwaway database: as is, then one where a customer leaves the club, another
+changes news frequency, one is missing and one is new, then the same again. It checks
+that exactly the right versions are opened and closed and that the repeat adds nothing.
+It fails if deleted customers are not closed (`hard_deletes: ignore`). Tests on the
+snapshot: no overlapping versions per customer, at most one current version each.
+
 ## Semantic layer (metrics)
 
 `models/semantic/` describes the star schema to [MetricFlow](https://docs.getdbt.com/docs/build/about-metricflow),
@@ -282,9 +308,10 @@ and 105K rows) and have no date to partition on.
    boundary. It uses the separate `ci` target, so it never touches `ci360_dbt.duckdb`.
    The sample CSV is landed as Parquet first, so the landing script is tested too.
 3. **Check the incremental models** against the full build (`ci/check_incremental.py`).
-4. **Check the semantic layer:** the metrics must agree with the marts (`ci/check_metrics.py`)
+4. **Check the snapshot** records changes, deletions and new customers (`ci/check_snapshot.py`).
+5. **Check the semantic layer:** the metrics must agree with the marts (`ci/check_metrics.py`)
    and `mf validate-configs` must pass against the warehouse.
-5. **Publish** the dbt docs site to GitHub Pages (on `main`).
+6. **Publish** the dbt docs site to GitHub Pages (on `main`).
 
 ## Run it
 
@@ -298,6 +325,7 @@ python ../land_transactions.py        # transactions.csv -> ../data/transactions
 dbt build                             # models, data tests and unit tests, about 1.5 minutes
                                       # (~3 min the first time or with --full-refresh)
 python ci/check_incremental.py --reference ci360_dbt.duckdb   # incremental == full rebuild
+python ci/check_snapshot.py           # snapshot history on changing extracts (sample)
 set DBT_PROFILES_DIR=.                # mf reads profiles.yml from here
 python ci/check_metrics.py            # metrics == marts (about 2 minutes on the full data)
 mf query --metrics revenue --group-by metric_time__month      # any metric, any dimension

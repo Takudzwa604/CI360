@@ -7,7 +7,7 @@ model-paths: ["models"]
 macro-paths: ["macros"]
 test-paths: ["tests"]
 target-path: "target"
-clean-targets: ["target", "target_replay", "dbt_packages"]
+clean-targets: ["target", "target_replay", "target_snapshot_test", "dbt_packages"]
 
 vars:
   data_dir: ".."                    # folder holding the H&M CSVs (the project root)

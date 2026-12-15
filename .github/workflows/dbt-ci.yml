@@ -61,6 +61,9 @@ jobs:
         run: |
           python ci/check_incremental.py --reference ci360_ci.duckdb --vars "{data_dir: ci/sample_data}"
 
+      - name: Snapshot records changes, deletions and new customers
+        run: python ci/check_snapshot.py
+
       - name: Semantic layer validates and metrics agree with the marts
         env:
           DBT_PROFILES_DIR: .

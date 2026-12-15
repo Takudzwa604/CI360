@@ -1,0 +1,47 @@
+version: 2
+
+# Snapshots record what cannot be rebuilt later. The customer profile (club status,
+# fashion-news subscription, age, postal code) is overwritten by every extract, so
+# without a snapshot a change such as "left the club" is lost. Segment history is NOT
+# snapshotted: dim_customer_segment_history rebuilds it from transactions for the
+# whole period, which a snapshot (history only from its first run) cannot.
+#
+# The snapshot lives in ci360_dbt.duckdb (schema main_snapshots) and, unlike every
+# model, cannot be rebuilt: do not delete that file without a backup.
+
+snapshots:
+  - name: snap_customers
+    description: >
+      Type 2 history of the raw customer profile, one row per version, captured on
+      every `dbt build` / `dbt snapshot` (weekly in Airflow). The H&M extract never
+      changes, so on it each customer has one version; ci/check_snapshot.py replays
+      changing extracts to prove changes, deletions and new customers are recorded.
+    relation: source('hm', 'customers')
+    config:
+      schema: snapshots
+      unique_key: customer_id
+      strategy: check
+      check_cols: all          # no updated_at in the extract: compare every column
+      hard_deletes: invalidate  # a customer missing from the extract gets their row closed
+    data_tests:
+      # A customer's versions never overlap (gaps are allowed: deleted, then back).
+      - dbt_utils.mutually_exclusive_ranges:
+          arguments:
+            lower_bound_column: dbt_valid_from
+            upper_bound_column: coalesce(dbt_valid_to, timestamp '9999-12-31')
+            partition_by: customer_id
+            gaps: allowed
+      # At most one current version per customer.
+      - dbt_utils.unique_combination_of_columns:
+          arguments: {combination_of_columns: [customer_id]}
+          config: {where: "dbt_valid_to is null"}
+    columns:
+      - name: customer_id
+        data_tests: [not_null]
+      - name: dbt_scd_id
+        description: Unique id of the version.
+        data_tests: [unique, not_null]
+      - name: dbt_valid_from
+        description: When this version was first seen.
+      - name: dbt_valid_to
+        description: When it was replaced or the customer left the extract; NULL if current.

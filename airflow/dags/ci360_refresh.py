@@ -7,7 +7,8 @@ Rebuilds every derived table the CI360 API serves, in dependency order:
 2. **land_transactions**: convert the transactions extract to month-partitioned
    Parquet, replacing the months it contains (about 20 s for the full file).
 3. **dbt_build**: build the dbt models on DuckDB (incremental from staging on: only
-   new months are read) and run the tests.
+   new months are read), snapshot the customer profile (snap_customers: the only
+   history that cannot be rebuilt, so ci360_dbt.duckdb must be kept) and run the tests.
 4. **push_metrics**: copy the tested tables to MySQL (refuses unless every test passed).
 5. **score_churn**: retrain the churn model and score every customer.
 6. **build_crm_customers**: build `crm_customers` (segments, risk, revenue at risk).

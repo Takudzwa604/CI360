@@ -13,3 +13,7 @@ ci360:
       type: duckdb
       path: ci360_replay.duckdb     # ci/check_incremental.py: incremental vs full rebuild
       threads: 4
+    snapshot_test:
+      type: duckdb
+      path: ci360_snapshot_test.duckdb   # ci/check_snapshot.py: replays changing extracts
+      threads: 1

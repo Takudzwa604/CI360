@@ -1,7 +1,8 @@
 -- Customers, cleaned the same way Data.ipynb loads them into MySQL:
 --   * blank / "NULL" / non-numeric ages become NULL (never imputed)
 --   * blank / "NULL" postal codes become NULL
---   * FN, Active, club status and news frequency are not used by CI360 and not loaded
+--   * FN, Active, club status and news frequency are not loaded here; their history
+--     is kept by the snap_customers snapshot (snapshots/_snapshots.yml)
 -- One hashed postal code is shared by ~120K customers: a placeholder, flagged here
 -- so no analysis treats it as a real location.
 with cleaned as (

@@ -75,6 +75,7 @@ docs/_build/
 .pybuilder/
 target/
 target_replay/
+target_snapshot_test/
 
 # Jupyter Notebook
 .ipynb_checkpoints
@@ -214,8 +215,8 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 
-# Local DuckDB analytics database built by duckdb_metrics.py (multi-GB; rebuild
-# with `python duckdb_metrics.py compute`)
+# Local DuckDB databases (multi-GB). dbt_ci360/ci360_dbt.duckdb also holds the
+# snap_customers snapshot, which cannot be rebuilt: back it up rather than delete it.
 *.duckdb
 *.duckdb.wal
 
