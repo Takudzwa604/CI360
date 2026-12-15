@@ -2,10 +2,16 @@ version: 2
 
 sources:
   - name: hm
-    description: Raw H&M Personalized Fashion Recommendations CSVs, read in place by DuckDB.
+    description: >
+      Raw H&M Personalized Fashion Recommendations data, read in place by DuckDB:
+      customers and articles from the CSVs, transactions from month-partitioned
+      Parquet landed by ../land_transactions.py.
     tables:
       - name: transactions
-        description: One row per item purchased (31.8M rows, Sep 2018 - Sep 2020).
+        description: >
+          One row per item purchased (31.8M rows, Sep 2018 - Sep 2020), one folder per
+          month (month=YYYY-MM-01). Filtering on `month` opens only those folders, which
+          is what lets stg_transactions be incremental.
         # `dbt source freshness` warns when the newest transaction is more than 8 days
         # old (the refresh is weekly). The H&M file is a fixed extract that ends on
         # 2020-09-22, so it always warns here; on a live feed this would flag a stalled
@@ -14,10 +20,12 @@ sources:
           loaded_at_field: cast(t_dat as timestamp)
           freshness:
             warn_after: {count: 8, period: day}
+        # No hive_types argument: dbt-duckdb passes this through str.format, so braces
+        # break it. DuckDB infers `month` (folder names like 2020-09-01) as DATE.
         meta:
           external_location: >-
-            read_csv('{{ var("data_dir") }}/transactions.csv', header=true,
-              types=['DATE', 'VARCHAR', 'BIGINT', 'DECIMAL(10,5)', 'INTEGER'])
+            read_parquet('{{ var("data_dir") }}/data/transactions/*/*.parquet',
+              hive_partitioning=true)
       - name: customers
         description: One row per registered customer (1.37M rows). Read as text and cleaned in staging.
         meta:

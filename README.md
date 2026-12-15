@@ -121,7 +121,7 @@ flowchart LR
 
 The refresh steps (dbt build → push → churn scoring → CRM build) run as one Apache Airflow DAG; see [Orchestration with Airflow](#orchestration-with-airflow).
 
-**Why MySQL, DuckDB and dbt?** MySQL holds the data the API serves. Heavy aggregation (per-customer lifetime value, segments, monthly revenue, article summaries) runs in **DuckDB** straight from the CSVs on a laptop (a refresh, including the 31.8M-row star schema, takes about 1.5 minutes because the largest models are incremental; a build from scratch about 3 minutes); the same work as correlated `UPDATE`s on a remote MySQL server is far slower. **dbt** organises that SQL into staging models (the data cleaning), CRM marts (the metrics and segments the API serves) and a star schema for analysis (see [Star schema and segment history](#star-schema-and-segment-history)), and runs 66 data tests on every build: unique keys, no orphan transactions across all 31.8M rows, revenue reconciliation, a row count that must match the source, and no gaps or overlaps in the segment history. The four tables pushed to MySQL have **enforced contracts**: if a column the API depends on is renamed, dropped or changes type, the build fails instead of the API. `push_metrics.py` copies the small results to MySQL only if the last build passed every test.
+**Why MySQL, DuckDB and dbt?** MySQL holds the data the API serves. Heavy aggregation (per-customer lifetime value, segments, monthly revenue, article summaries) runs in **DuckDB** on a laptop, straight from the customer and article CSVs and from transactions landed as month-partitioned Parquet (a refresh, including the 31.8M-row star schema, takes about 1.5–2 minutes because the transaction path is incremental from staging on; a build from scratch about 3 minutes); the same work as correlated `UPDATE`s on a remote MySQL server is far slower. **dbt** organises that SQL into staging models (the data cleaning), CRM marts (the metrics and segments the API serves) and a star schema for analysis (see [Star schema and segment history](#star-schema-and-segment-history)), and runs 66 data tests on every build: unique keys, no orphan transactions across all 31.8M rows, revenue reconciliation, a row count that must match the source, and no gaps or overlaps in the segment history. The four tables pushed to MySQL have **enforced contracts**: if a column the API depends on is renamed, dropped or changes type, the build fails instead of the API. `push_metrics.py` copies the small results to MySQL only if the last build passed every test.
 
 ---
 
@@ -447,7 +447,7 @@ docker compose up -d --build        # first build takes a few minutes
 
 Open `http://localhost:8080` and select `ci360_refresh`. Unpausing it starts a run for the current week straight away and then follows the weekly schedule; while it is unpaused, **Trigger** starts an extra run on demand. Each task's log shows the dbt test results and script output. `docker compose down` stops Airflow.
 
-The stack is Airflow 3.4 in `standalone` mode (scheduler, API server, DAG processor and triggerer in one container) with Postgres for its metadata. The project folder is mounted into the container, so the tasks use the same CSVs, dbt project and credentials as a local run; no secrets are baked into the image. dbt and the project scripts each have their own virtual environment inside the image, so they never clash with Airflow's own packages. In Docker on Windows, `dbt build` is slower than locally because reading the 3.5 GB CSV through the mount is slower.
+The stack is Airflow 3.4 in `standalone` mode (scheduler, API server, DAG processor and triggerer in one container) with Postgres for its metadata. The project folder is mounted into the container, so the tasks use the same CSVs, dbt project and credentials as a local run; no secrets are baked into the image. dbt and the project scripts each have their own virtual environment inside the image, so they never clash with Airflow's own packages. In Docker on Windows, file reads through the mount are slower than locally; since transactions are landed as 0.4 GB of Parquet and `dbt build` reads only new months, that matters much less than when every build re-read the 3.5 GB CSV.
 
 **Verified run:** a full run of the DAG took 37 minutes, almost all of it spent writing to the shared MySQL server, and reproduced every figure in this README exactly: 1,361,697 customers, 45,451.33 revenue at risk and identical segment counts.
 
@@ -462,6 +462,7 @@ CI360/
 │   └── .env.example               Template for DB credentials (copy to .env)
 ├── Data.ipynb                     Create tables and load the raw CSVs into MySQL
 ├── resume_transactions_load.py    Resume an interrupted transactions load safely
+├── land_transactions.py           Land transactions.csv as month-partitioned Parquet for dbt
 ├── dbt_ci360/                     dbt project on DuckDB (details in dbt_ci360/README.md)
 │   ├── models/staging/            Data cleaning, one model per CSV
 │   ├── models/marts/crm/          Metrics and segments pushed to MySQL for the API

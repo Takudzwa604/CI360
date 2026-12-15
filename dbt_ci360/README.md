@@ -8,26 +8,31 @@ staging models for the data cleaning, CRM marts for the metrics and segments the
 serves, a star schema with a type 2 segment history for analysis, and dbt tests that
 validate every build.
 
-This is the build step of CI360. It reads the CSVs from the project root into
-`ci360_dbt.duckdb`; `../push_metrics.py` then copies the tested results to MySQL,
+This is the build step of CI360. It reads the customer and article CSVs from the
+project root, and transactions from month-partitioned Parquet landed by
+`../land_transactions.py`, into `ci360_dbt.duckdb`; `../push_metrics.py` then copies the tested results to MySQL,
 and refuses to unless the last `dbt build` passed every test.
 
 ## Lineage
 
 ```
-CSVs (sources)     staging              intermediate / marts
-transactions.csv ─> stg_transactions ─┬─> marts/crm:  article_summary, monthly_revenue,
+sources            staging              intermediate / marts
+transactions/*   ─> stg_transactions ─┬─> marts/crm:  article_summary, monthly_revenue,
 customers.csv    ─> stg_customers   ──┤               customer_metrics ─> customer_segments ─> exposure: CI360 API
 articles.csv     ─> stg_articles    ──┤
                                       ├─> marts/core: fct_sales, dim_date, dim_articles, dim_customers
                                       └─> int_customer_month_state ─> dim_customer_segment_history
 ```
 
+`transactions/*` is `../data/transactions/month=YYYY-MM-01/*.parquet`, written from
+`transactions.csv` by `python ../land_transactions.py` (about 20 s; run it once before
+the first build, and again whenever a new extract arrives).
+
 The interactive version is published at **https://takudzwa604.github.io/CI360/** (built by CI from the synthetic sample, so model and column docs, tests and lineage are real; row counts are not). Locally, `dbt docs generate && dbt docs serve`.
 
 | Layer | Model | What it does |
 |---|---|---|
-| Staging | `stg_transactions` | Typed on read; price as DECIMAL(10,5) to match MySQL; duplicates kept (no quantity column) |
+| Staging | `stg_transactions` | Typed on landing; price as DECIMAL(10,5) to match MySQL; duplicates kept (no quantity column) (incremental) |
 | | `stg_customers` | Blank / "NULL" / non-numeric ages and postal codes become NULL; placeholder postal code flagged |
 | | `stg_articles` | Leading-zero `article_id` cast to BIGINT; empty descriptions become NULL |
 | Marts: CRM (`marts/crm`) | `article_summary` | Units, unique buyers and revenue per product |
@@ -156,8 +161,9 @@ the end date fell through to One-Time (1,240 customers). The rule is now `<= 30`
 
 ## Incremental models
 
-The two largest models, `fct_sales` (31.8M rows) and `int_customer_month_state`
-(23.9M customer-months), are incremental: a refresh only processes new months.
+The transaction path is incremental end to end: `stg_transactions` and the two largest
+models, `fct_sales` (31.8M rows) and `int_customer_month_state` (23.9M customer-months).
+A refresh only processes new months.
 
 - **Whole months are replaced.** A pre-hook deletes the most recent month in the table
   (it may be partial: the data ends 2020-09-22), then the model appends everything after
@@ -178,6 +184,7 @@ The two largest models, `fct_sales` (31.8M rows) and `int_customer_month_state`
   in CI on the sample, and passed on the full data:
 
   ```
+  OK  stg_transactions:              31,788,324 rows, 0 differences
   OK  int_customer_month_state:      23,851,308 rows, 0 differences
   OK  fct_sales:                     31,788,324 rows, 0 differences
   OK  dim_customer_segment_history:  6,474,464 rows, 0 differences
@@ -190,9 +197,32 @@ The two largest models, `fct_sales` (31.8M rows) and `int_customer_month_state`
 | `int_customer_month_state` + history | ~3 min | ~1 min |
 | From scratch (`--full-refresh`) | 3.8 min | 3.1 min |
 
-The staging tables still re-read the 3.5 GB CSV on every run: a CSV has no way to read
-only new rows. With a database or date-partitioned files as the source, staging could be
-incremental too.
+### Incremental staging
+
+A CSV can only be read whole, so `stg_transactions` used to re-read 3.5 GB on every run.
+`../land_transactions.py` now lands it as Parquet, one folder per month
+(`data/transactions/month=YYYY-MM-01/`, 0.42 GB in all, about 20 s), and the staging
+model reads only the folders from the last stored month on:
+
+- **Same month rule as the models downstream.** The input file replaces every month it
+  contains, and the model replaces its last month, so a "month to date" extract or a
+  late correction can be landed on its own.
+- **A constant filter, so DuckDB skips folders.** The first month to reload is looked up
+  when the model compiles (`reprocess_from_literal`), because DuckDB prunes Parquet
+  partitions for a literal but not for a subquery. A refresh reads 1 of 25 files.
+- **Checked like the rest.** `ci/check_incremental.py` compares `stg_transactions` with a
+  full rebuild, and CI lands the sample through the same script.
+
+Measured back to back on the same machine (15 Dec 2026, which ran slower overall than
+the table above):
+
+| Weekly refresh (`dbt build`) | CSV source | Parquet, incremental staging |
+|---|---:|---:|
+| `stg_transactions` | 20 s | 1.5 s |
+| Whole build | 157 s | ~128 s |
+
+`stg_customers` and `stg_articles` still read their CSVs whole: they are small (1.37M
+and 105K rows) and have no date to partition on.
 
 ## CI
 
@@ -205,6 +235,7 @@ incremental too.
    are not in the repo. The sample has the same columns and includes the edge cases:
    never-buyers, messy ages and postal codes, duplicates and customers on every segment
    boundary. It uses the separate `ci` target, so it never touches `ci360_dbt.duckdb`.
+   The sample CSV is landed as Parquet first, so the landing script is tested too.
 3. **Check the incremental models** against the full build (`ci/check_incremental.py`).
 4. **Publish** the dbt docs site to GitHub Pages (on `main`).
 
@@ -216,6 +247,7 @@ py -3.13 -m venv .venv                # dbt does not support Python 3.14 yet
 .venv\Scripts\activate
 pip install -r requirements-ci.txt    # dbt-duckdb + sqlfluff, pinned
 dbt deps                              # dbt_utils, pinned in package-lock.yml
+python ../land_transactions.py        # transactions.csv -> ../data/transactions (Parquet)
 dbt build                             # models, data tests and unit tests, about 1.5 minutes
                                       # (~3 min the first time or with --full-refresh)
 python ci/check_incremental.py --reference ci360_dbt.duckdb   # incremental == full rebuild

@@ -4,10 +4,13 @@
 Rebuilds every derived table the CI360 API serves, in dependency order:
 
 1. **check_mysql**: confirm the database is reachable (it needs the Clarkson VPN).
-2. **dbt_build**: build the 7 dbt models on DuckDB from the CSVs and run the 27 tests.
-3. **push_metrics**: copy the tested tables to MySQL (refuses unless every test passed).
-4. **score_churn**: retrain the churn model and score every customer.
-5. **build_crm_customers**: build `crm_customers` (segments, risk, revenue at risk).
+2. **land_transactions**: convert the transactions extract to month-partitioned
+   Parquet, replacing the months it contains (about 20 s for the full file).
+3. **dbt_build**: build the dbt models on DuckDB (incremental from staging on: only
+   new months are read) and run the tests.
+4. **push_metrics**: copy the tested tables to MySQL (refuses unless every test passed).
+5. **score_churn**: retrain the churn model and score every customer.
+6. **build_crm_customers**: build `crm_customers` (segments, risk, revenue at risk).
 
 A failed task stops everything downstream, so the API never serves tables built
 from untested or partial data. MySQL tasks retry, because the usual failure is a
@@ -49,6 +52,14 @@ with DAG(
         **common,
     )
 
+    land_transactions = BashOperator(
+        task_id="land_transactions",
+        bash_command=f"{PY} land_transactions.py",
+        retries=0,
+        execution_timeout=timedelta(minutes=15),
+        **common,
+    )
+
     dbt_build = BashOperator(
         task_id="dbt_build",
         bash_command=f"cd dbt_ci360 && {DBT} deps --profiles-dir . && {DBT} build --profiles-dir .",
@@ -81,4 +92,4 @@ with DAG(
         **common,
     )
 
-    check_mysql >> dbt_build >> push_metrics >> score_churn >> build_crm
+    check_mysql >> land_transactions >> dbt_build >> push_metrics >> score_churn >> build_crm

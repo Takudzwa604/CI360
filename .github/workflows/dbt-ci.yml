@@ -8,9 +8,9 @@ name: dbt CI
 on:
   push:
     branches: [main]
-    paths: ["dbt_ci360/**", ".github/workflows/dbt-ci.yml"]
+    paths: ["dbt_ci360/**", "land_transactions.py", ".github/workflows/dbt-ci.yml"]
   pull_request:
-    paths: ["dbt_ci360/**", ".github/workflows/dbt-ci.yml"]
+    paths: ["dbt_ci360/**", "land_transactions.py", ".github/workflows/dbt-ci.yml"]
   workflow_dispatch:
 
 permissions:
@@ -48,6 +48,9 @@ jobs:
         run: |
           python ci/make_sample_data.py
           git diff --exit-code -- ci/sample_data
+
+      - name: Land sample transactions as month-partitioned Parquet
+        run: python ../land_transactions.py --data-dir ci/sample_data
 
       - name: dbt build (models, data tests, unit tests)
         run: |

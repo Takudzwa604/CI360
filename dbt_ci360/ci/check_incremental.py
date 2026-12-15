@@ -25,11 +25,12 @@ from pathlib import Path
 import duckdb
 
 PROJECT = Path(__file__).resolve().parent.parent
-MODELS = "int_customer_month_state fct_sales dim_customer_segment_history"
+MODELS = "stg_transactions int_customer_month_state fct_sales dim_customer_segment_history"
 
 # (relation, columns to compare). sales_line_id is excluded: it is a surrogate key,
 # unique but not stable across rebuilds (identical rows are interchangeable).
 CHECKS = [
+    ("main_staging.stg_transactions", "*"),
     ("main_intermediate.int_customer_month_state", "*"),
     ("main_core.fct_sales",
      "date_day, customer_id, article_id, sales_channel, quantity, revenue"),
@@ -69,7 +70,7 @@ def main():
     print(f"Replaying: data through {args.through}, then the rest incrementally")
     dbt(["run", "--select", f"+{MODELS.replace(' ', ' +')}", "--full-refresh",
          "--vars", dbt_vars(args.through), *common], f"full build through {args.through}")
-    dbt(["run", "--select", f"stg_transactions {MODELS}",
+    dbt(["run", "--select", MODELS,
          "--vars", dbt_vars(), *common], "incremental run with all data")
 
     replay = duckdb.connect(str(PROJECT / "ci360_replay.duckdb"), read_only=True)
