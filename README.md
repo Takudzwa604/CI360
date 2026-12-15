@@ -4,7 +4,7 @@
 
 CI360 loads the H&M Personalized Fashion dataset into MySQL, works out who each customer is (value, recency, segment), predicts who is about to stop buying, and puts a price on that risk. A FastAPI backend serves it all as a JSON API and an interactive dashboard, including a worklist that tells a retention team **who to contact first**.
 
-**How it's built:** a verified, resumable loader brings the raw data into MySQL; a **dbt** project on **DuckDB** cleans it and builds customer metrics, segments and a star schema with a type 2 segment history, with 66 data tests, 6 unit tests and enforced contracts on the tables the API reads, incremental models so a refresh only processes new months, and a MetricFlow semantic layer that defines 11 revenue and customer metrics once and is checked against the marts, all of which must pass before anything is published (checked in CI on every push); a leakage-free **random forest** scores churn risk; and an **Apache Airflow** DAG runs the whole refresh in order, with retries.
+**How it's built:** a verified, resumable loader brings the raw data into MySQL; a **dbt** project on **DuckDB** cleans it and builds customer metrics, segments and a star schema with a type 2 segment history, with 71 data tests, 6 unit tests and enforced contracts on the tables the API reads; transactions land as month-partitioned Parquet and the models are incremental from staging on, so a refresh only processes new months; a native snapshot keeps the history of each customer's profile (club status, newsletter), which the extracts overwrite; a MetricFlow semantic layer defines 11 revenue and customer metrics once and is checked against the marts; and exposures record which API screens depend on which models, checked against the code. All of it must pass before anything is published, and CI checks it on every push. A leakage-free **random forest** scores churn risk, and an **Apache Airflow** DAG runs the whole refresh in order, with retries.
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
@@ -104,7 +104,8 @@ FastAPI generates interactive documentation at `/docs`, where every endpoint can
 ```mermaid
 flowchart LR
     CSV["H&M CSVs<br/>transactions · customers · articles"]
-    DBT["dbt on DuckDB (local)<br/>dbt_ci360/ · 13 models, 66 tests, 6 unit tests"]
+    PQ["Month-partitioned Parquet<br/>land_transactions.py"]
+    DBT["dbt on DuckDB (local)<br/>dbt_ci360/ · 13 models, 1 snapshot, 71 tests, 6 unit tests, 11 metrics"]
     MYSQL[("MySQL<br/>raw + derived tables")]
     CHURN["Churn model<br/>score_churn.py"]
     CRM["CRM build<br/>build_crm_customers.py"]
@@ -112,16 +113,17 @@ flowchart LR
     UI["Dashboard + JSON API"]
 
     CSV -->|batch load| MYSQL
-    CSV -->|build + test in ~1.5 min| DBT
+    CSV -->|transactions| PQ -->|incremental build + test, ~2 min| DBT
+    CSV -->|customers, articles| DBT
     DBT -->|push_metrics.py| MYSQL
     MYSQL --> CHURN -->|churn_risk_score| MYSQL
     MYSQL --> CRM -->|crm_customers| MYSQL
     MYSQL --> API --> UI
 ```
 
-The refresh steps (dbt build → push → churn scoring → CRM build) run as one Apache Airflow DAG; see [Orchestration with Airflow](#orchestration-with-airflow).
+The refresh steps (landing → dbt build → push → churn scoring → CRM build) run as one Apache Airflow DAG; see [Orchestration with Airflow](#orchestration-with-airflow).
 
-**Why MySQL, DuckDB and dbt?** MySQL holds the data the API serves. Heavy aggregation (per-customer lifetime value, segments, monthly revenue, article summaries) runs in **DuckDB** on a laptop, straight from the customer and article CSVs and from transactions landed as month-partitioned Parquet (a refresh, including the 31.8M-row star schema, takes about 1.5–2 minutes because the transaction path is incremental from staging on; a build from scratch about 3 minutes); the same work as correlated `UPDATE`s on a remote MySQL server is far slower. **dbt** organises that SQL into staging models (the data cleaning), CRM marts (the metrics and segments the API serves) and a star schema for analysis (see [Star schema and segment history](#star-schema-and-segment-history)), and runs 66 data tests on every build: unique keys, no orphan transactions across all 31.8M rows, revenue reconciliation, a row count that must match the source, and no gaps or overlaps in the segment history. The four tables pushed to MySQL have **enforced contracts**: if a column the API depends on is renamed, dropped or changes type, the build fails instead of the API. `push_metrics.py` copies the small results to MySQL only if the last build passed every test.
+**Why MySQL, DuckDB and dbt?** MySQL holds the data the API serves. Heavy aggregation (per-customer lifetime value, segments, monthly revenue, article summaries) runs in **DuckDB** on a laptop, straight from the customer and article CSVs and from transactions landed as month-partitioned Parquet (a refresh, including the 31.8M-row star schema, takes about 1.5–2 minutes because the transaction path is incremental from staging on; a build from scratch about 3 minutes); the same work as correlated `UPDATE`s on a remote MySQL server is far slower. **dbt** organises that SQL into staging models (the data cleaning), CRM marts (the metrics and segments the API serves) and a star schema for analysis (see [Star schema and segment history](#star-schema-and-segment-history)), and runs 71 data tests on every build: unique keys, no orphan transactions across all 31.8M rows, revenue reconciliation, a row count that must match the source, and no gaps or overlaps in the segment history. The four tables pushed to MySQL have **enforced contracts**: if a column the API depends on is renamed, dropped or changes type, the build fails instead of the API. `push_metrics.py` copies the small results to MySQL only if the last build passed every test.
 
 ---
 
@@ -380,9 +382,10 @@ cp api/.env.example api/.env     # then fill in DB_HOST, DB_PORT, DB_USER, DB_PA
 **3. Build the analytics** (in this order):
 
 ```bash
+python land_transactions.py         # transactions.csv -> data/transactions/ as month-partitioned Parquet (~20 s)
 cd dbt_ci360                        # first time: py -3.13 -m venv .venv && .venv\Scripts\pip install -r requirements-ci.txt
 .venv\Scripts\dbt deps              # install dbt_utils (pinned in package-lock.yml)
-.venv\Scripts\dbt build             # local: build + test metrics and segments from the CSVs (~1.5 min; ~3 min the first time)
+.venv\Scripts\dbt build             # build + test the models and take the customer snapshot (~2 min; ~3 min the first time)
 cd ..
 python push_metrics.py              # copy results to MySQL (only if every dbt test passed)
 mysql < setup_relationships.sql     # foreign keys (or run it in your SQL client)
@@ -415,7 +418,7 @@ If the database is already built (for example, to review the project against the
 
 ## Refreshing the data
 
-When the source CSVs change, repeat step 3 in the same order, or trigger the Airflow DAG, which runs the same steps. `push_metrics.py` refuses to run unless the last `dbt build` passed every test and MySQL holds exactly as many transactions as the dbt build, so the summaries always match what the API serves. `dbt docs generate && dbt docs serve` shows the lineage graph. Summary tables and `crm_customers` are built under temporary names and swapped in atomically, so the API never sees a half-built table.
+When the source CSVs change, repeat step 3 in the same order, or trigger the Airflow DAG, which runs the same steps. `land_transactions.py` replaces only the months in the new extract, and `dbt build` then reads only those months. Keep `dbt_ci360/ci360_dbt.duckdb`: unlike the models, the customer snapshot inside it cannot be rebuilt. `push_metrics.py` refuses to run unless the last `dbt build` passed every test and MySQL holds exactly as many transactions as the dbt build, so the summaries always match what the API serves. `dbt docs generate && dbt docs serve` shows the lineage graph. Summary tables and `crm_customers` are built under temporary names and swapped in atomically, so the API never sees a half-built table.
 
 ---
 
@@ -425,13 +428,14 @@ The refresh is also an [Apache Airflow](https://airflow.apache.org/) DAG, `ci360
 
 ```mermaid
 flowchart LR
-    A[check_mysql] --> B[dbt_build] --> C[push_metrics] --> D[score_churn] --> E[build_crm_customers]
+    A[check_mysql] --> L[land_transactions] --> B[dbt_build] --> C[push_metrics] --> D[score_churn] --> E[build_crm_customers]
 ```
 
 | Task | What it does | On failure |
 |---|---|---|
 | `check_mysql` | Confirms MySQL is reachable and the source tables exist | Retries 3× (the usual cause is the VPN) |
-| `dbt_build` | Installs dbt packages, builds the 13 models from the CSVs and runs the 66 data tests and 6 unit tests | Stops the run: a failed test is a real data problem |
+| `land_transactions` | Lands the transactions extract as month-partitioned Parquet, replacing the months it contains | Stops the run |
+| `dbt_build` | Installs dbt packages, builds the 13 models (only new months for the incremental ones), takes the customer snapshot and runs the 71 data tests and 6 unit tests | Stops the run: a failed test is a real data problem |
 | `push_metrics` | Copies the tested tables to MySQL | Retries 3× |
 | `score_churn` | Retrains the churn model and scores every customer | Retries 3× |
 | `build_crm_customers` | Builds `crm_customers` | Retries 3× |
@@ -468,9 +472,14 @@ CI360/
 │   ├── models/marts/crm/          Metrics and segments pushed to MySQL for the API
 │   ├── models/marts/core/         Star schema: fct_sales, dimensions, segment history
 │   ├── models/intermediate/       Month-end customer state for the history
-│   ├── macros/segment_case.sql    The segment rules, shared by current and history
-│   └── tests/                     Custom data tests
-├── .github/workflows/dbt-ci.yml   CI: sqlfluff lint, dbt build on a sample, docs to GitHub Pages
+│   ├── models/semantic/           MetricFlow semantic models and the 11 metrics
+│   ├── models/exposures.yml       Which API screens depend on which models
+│   ├── snapshots/                 snap_customers: history of the customer profile
+│   ├── macros/                    Segment rules (shared by current and history), incremental months
+│   ├── tests/                     Custom data tests
+│   └── ci/                        Checks run in CI: incremental == full rebuild, snapshot,
+│                                  metrics == marts, exposures == code; synthetic sample data
+├── .github/workflows/dbt-ci.yml   CI: sqlfluff lint, dbt build and the ci/ checks on a sample, docs to GitHub Pages
 ├── airflow/                       Airflow DAG (ci360_refresh), Dockerfile, docker-compose.yml
 ├── push_metrics.py                Push the tested dbt tables to MySQL
 ├── setup_relationships.sql        Foreign keys, with orphan checks; safe to re-run
@@ -492,8 +501,12 @@ CI360/
 - The API's segments and churn scores are a snapshot as of the last date in the data (2020-09-22); there is no live feed. The month-by-month segment history is in the dbt star schema (DuckDB), not yet in the API.
 - The first and last months (Sep 2018, Sep 2020) are partial.
 - The MySQL server is reachable only over the Clarkson VPN, so the API and the Airflow pipeline run locally.
+- The customer snapshot records history only from its first run, and the H&M extract never changes, so today every customer has one version. Its change tracking is proven on replayed extracts in CI.
+- The semantic layer is queried with the `mf` CLI; open-source MetricFlow has no BI connectors, so the API's dashboard still reads the MySQL tables.
 
 **Next steps**
-- Add an RFM score and cohort-retention view.
+- Add an RFM score and cohort-retention view (and retention metrics in the semantic layer).
 - Track worklist outcomes (contacted, retained) to measure campaign impact.
+- Monitor data quality between refreshes, e.g. alert on unusual transaction volume or segment shifts.
 - Deploy the API and the Airflow pipeline to the cloud, so the schedule does not depend on a laptop and the VPN.
+- Consider BigQuery as a second dbt target (cloud warehouse for the full data) while DuckDB keeps local development and CI free.
